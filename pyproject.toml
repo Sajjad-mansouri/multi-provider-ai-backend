@@ -29,8 +29,8 @@ asyncio_mode = "auto"
 [tool.ruff]
 line-length = 100
 target-version = "py312"
-src = ["src"]
 
+src = ["src"]
 [tool.ruff.lint]
 select = [
     "E",

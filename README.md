@@ -1,16 +1,6 @@
 # Multi-Provider AI Backend
 
-A modular, production-oriented FastAPI backend starter for integrating multiple Large Language Model (LLM) providers.
-
-## Project Goals
-
-- Support multiple LLM providers through a common architecture.
-- Keep business logic independent of provider implementations.
-- Provide asynchronous API communication.
-- Implement reliable error handling and resilience.
-- Support streaming AI responses.
-- Track token usage and estimated costs when provider data is available.
-- Maintain testable and maintainable application architecture.
+A modular, production-oriented FastAPI backend for integrating multiple Large Language Model (LLM) providers.
 
 ## Technology Stack
 
@@ -24,21 +14,48 @@ A modular, production-oriented FastAPI backend starter for integrating multiple 
 - Ruff
 - pre-commit
 - uv
-- Docker
-- GitHub Actions
 
-## Current Implementation Status
+## Project Architecture
+
+```text
+src/multi_provider_ai_backend/
+├── api/
+│   ├── routes/
+│   └── router.py
+├── core/
+│   ├── config.py
+│   └── container.py
+├── dependencies/
+│   └── container.py
+├── schemas/
+│   └── health.py
+├── lifespan.py
+└── main.py
+```
+
+## Implemented Stages
 
 ### Stage 0 — Project Foundation
 
 - [x] Repository initialization
 - [x] src layout
 - [x] Dependency management with uv
-- [x] Initial project architecture
+- [x] Initial architecture
 - [x] Pytest configuration
 - [x] Ruff configuration
 - [x] pre-commit configuration
-- [x] Initial project structure test
+
+### Stage 1 — Application Foundation
+
+- [x] Pydantic Settings
+- [x] Environment configuration
+- [x] Application Factory
+- [x] FastAPI Lifespan
+- [x] Application Container
+- [x] Dependency Injection
+- [x] Health Check Endpoint
+- [x] Configuration tests
+- [x] Application lifecycle tests
 
 ## Development Setup
 
@@ -47,16 +64,36 @@ A modular, production-oriented FastAPI backend starter for integrating multiple 
 - Python 3.12+
 - uv
 
-### Installation
+### Install Dependencies
 
 ```bash
 uv sync --all-groups
 ```
 
+### Configure Environment
+
+```bash
+cp .env.example .env
+```
+
+### Run Application
+
+```bash
+uv run uvicorn multi_provider_ai_backend.main:app --reload
+```
+
+### API Documentation
+
+http://127.0.0.1:8000/docs
+
+### Health Check
+
+http://127.0.0.1:8000/health
+
 ### Run Tests
 
 ```bash
-uv run pytest
+uv run pytest -v
 ```
 
 ### Run Lint
@@ -71,17 +108,17 @@ uv run ruff check .
 uv run ruff format --check .
 ```
 
-### Run All Pre-commit Hooks
+### Run Pre-commit
 
 ```bash
 uv run pre-commit run --all-files
 ```
 
-## Project Architecture
+## Current API Endpoints
 
-The project follows a modular src layout with separate packages for API, core configuration, providers, services, resilience, observability, database access, and repositories.
-
-Additional functionality will be implemented incrementally throughout the development stages.
+| Method | Endpoint | Description |
+|---|---|---|
+| GET | /health | Application health check |
 
 ## License
 
