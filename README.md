@@ -1,125 +1,52 @@
-# Multi-Provider AI Backend
+## Implemented Features
 
-A modular, production-oriented FastAPI backend for integrating multiple Large Language Model (LLM) providers.
-
-## Technology Stack
-
-- Python 3.12+
-- FastAPI
-- Pydantic v2
-- Pydantic Settings
-- HTTPX
-- Pytest
-- pytest-asyncio
-- Ruff
-- pre-commit
-- uv
-
-## Project Architecture
-
-```text
-src/multi_provider_ai_backend/
-├── api/
-│   ├── routes/
-│   └── router.py
-├── core/
-│   ├── config.py
-│   └── container.py
-├── dependencies/
-│   └── container.py
-├── schemas/
-│   └── health.py
-├── lifespan.py
-└── main.py
-```
-
-## Implemented Stages
-
-### Stage 0 — Project Foundation
-
-- [x] Repository initialization
-- [x] src layout
-- [x] Dependency management with uv
-- [x] Initial architecture
-- [x] Pytest configuration
-- [x] Ruff configuration
-- [x] pre-commit configuration
+### Stage 0 — Project Initialization
+- Python 3.12+ with `uv`
+- `src/` package layout
+- FastAPI project structure
+- Pytest configuration
+- Ruff linting and formatting
+- Pre-commit hooks
 
 ### Stage 1 — Application Foundation
+- FastAPI application factory
+- Pydantic Settings configuration
+- Environment variable support
+- Application lifespan management
+- Application container
+- Health check endpoint
+- Dependency injection using `Annotated`
 
-- [x] Pydantic Settings
-- [x] Environment configuration
-- [x] Application Factory
-- [x] FastAPI Lifespan
-- [x] Application Container
-- [x] Dependency Injection
-- [x] Health Check Endpoint
-- [x] Configuration tests
-- [x] Application lifecycle tests
+### Stage 2 — Observability and Error Handling
+- JSON structured logging
+- Request ID generation
+- Request ID response header
+- HTTP request logging
+- Request processing-time header
+- Centralized application exception handling
+- Standardized HTTP error responses
+- Request validation error handling
+- Safe handling of unexpected exceptions
+- Unit and API tests
 
-## Development Setup
-
-### Requirements
-
-- Python 3.12+
-- uv
-
-### Install Dependencies
+## Development Commands
 
 ```bash
 uv sync --all-groups
+uv run pytest -v
+uv run ruff check .
+uv run ruff format --check .
+uv run pre-commit run --all-files
 ```
 
-### Configure Environment
-
-```bash
-cp .env.example .env
-```
-
-### Run Application
+## Run the Application
 
 ```bash
 uv run uvicorn multi_provider_ai_backend.main:app --reload
 ```
 
-### API Documentation
+Health endpoint:
 
-http://127.0.0.1:8000/docs
-
-### Health Check
-
-http://127.0.0.1:8000/health
-
-### Run Tests
-
-```bash
-uv run pytest -v
+```text
+GET /health
 ```
-
-### Run Lint
-
-```bash
-uv run ruff check .
-```
-
-### Check Formatting
-
-```bash
-uv run ruff format --check .
-```
-
-### Run Pre-commit
-
-```bash
-uv run pre-commit run --all-files
-```
-
-## Current API Endpoints
-
-| Method | Endpoint | Description |
-|---|---|---|
-| GET | /health | Application health check |
-
-## License
-
-To be determined.
