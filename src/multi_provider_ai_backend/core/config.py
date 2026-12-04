@@ -1,7 +1,7 @@
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -24,6 +24,14 @@ class Settings(BaseSettings):
 
     debug: bool = False
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITITCAL"] = "INFO"
+
+    default_provider: Literal["gemini", "coarena"] = "gemini"
+
+    gemini_api_key: SecretStr | None = None
+    gemini_model: str = Field(default="gemini-2.5-flash", min_length=1)
+
+    coarena_api_key: SecretStr | None = None
+    coarena_model: str = "gpt-6-luna"
 
 
 @lru_cache(maxsize=1)

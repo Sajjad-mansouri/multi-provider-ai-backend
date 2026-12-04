@@ -2,10 +2,15 @@ import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
+import httpx
 from fastapi import FastAPI
 
 from multi_provider_ai_backend.core.container import ApplicationContainer
 from multi_provider_ai_backend.core.logging import configure_logging
+from multi_provider_ai_backend.providers.coarena.adapter import CoarenaProvider
+from multi_provider_ai_backend.providers.factory import ProviderFactory
+from multi_provider_ai_backend.providers.gemini.adapter import GeminiProvider
+from multi_provider_ai_backend.providers.registry import ProviderRegistry
 
 logger = logging.getLogger(__name__)
 
@@ -14,14 +19,52 @@ logger = logging.getLogger(__name__)
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings = app.state.settings
     configure_logging(settings.log_level)
-    container = ApplicationContainer(settings=app.state.settings)
-    app.state.container = container
 
-    logger.info("Application startup completed", extra={"app_name": settings.app_name})
-
+    http_client = httpx.AsyncClient(timeout=httpx.Timeout(30.0, connect=5.0))
     try:
+        provider_registry = ProviderRegistry()
+        provider_registry.register(
+            "gemini",
+            lambda: GeminiProvider(
+                api_key=(
+                    settings.gemini_api_key.get_secret_value() if settings.gemini_api_key else None
+                ),
+                model=settings.gemini_model,
+                http_client=http_client,
+            ),
+        )
+
+        provider_registry.register(
+            "coarena",
+            lambda: CoarenaProvider(
+                api_key=(
+                    settings.coarena_api_key.get_secret_value()
+                    if settings.coarena_api_key
+                    else None
+                ),
+                model=settings.coarena_model,
+                http_client=http_client,
+            ),
+        )
+        provider_factory = ProviderFactory(
+            settings=settings,
+            registry=provider_registry,
+        )
+
+        container = ApplicationContainer(
+            settings=app.state.settings,
+            provider_factory=provider_factory,
+        )
+        app.state.container = container
+
+        logger.info("Application startup completed", extra={"app_name": settings.app_name})
+
         yield
 
     finally:
+        if hasattr(app.state, "container"):
+            del app.state.container
+
+        await http_client.aclose()
+
         logger.info("Application shutdown started")
-        del app.state.container

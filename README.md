@@ -1,14 +1,35 @@
+# Multi-Provider AI Backend Starter
+
+A modular FastAPI backend designed to provide a provider-independent foundation for AI-powered applications.
+
+The project currently supports Gemini and Coarena through separate provider adapters. Coarena exposes an OpenAI-compatible API; this project does not use the official OpenAI API directly.
+
+## Tech Stack
+
+- Python 3.12+
+- FastAPI
+- Pydantic v2
+- Pydantic Settings
+- HTTPX
+- Pytest
+- pytest-asyncio
+- Ruff
+- pre-commit
+- uv
+
 ## Implemented Features
 
 ### Stage 0 — Project Initialization
-- Python 3.12+ with `uv`
+
+- Python project initialization with `uv`
 - `src/` package layout
-- FastAPI project structure
+- Modular project directory structure
 - Pytest configuration
 - Ruff linting and formatting
 - Pre-commit hooks
 
 ### Stage 1 — Application Foundation
+
 - FastAPI application factory
 - Pydantic Settings configuration
 - Environment variable support
@@ -18,6 +39,7 @@
 - Dependency injection using `Annotated`
 
 ### Stage 2 — Observability and Error Handling
+
 - JSON structured logging
 - Request ID generation
 - Request ID response header
@@ -29,24 +51,52 @@
 - Safe handling of unexpected exceptions
 - Unit and API tests
 
-## Development Commands
+### Stage 3 — LLM Provider Architecture
 
-```bash
-uv sync --all-groups
-uv run pytest -v
-uv run ruff check .
-uv run ruff format --check .
-uv run pre-commit run --all-files
-```
+- Common `BaseLLMProvider` interface
+- Provider registry
+- Provider factory
+- Provider selection through application settings
+- Gemini provider adapter
+- Coarena provider adapter using its OpenAI-compatible Chat Completions API
+- Environment-based provider configuration
+- Secret handling with Pydantic `SecretStr`
+- Shared asynchronous HTTP client
+- Provider dependency injection
+- Provider-independent request and response models
+- Mock-based provider tests without real API calls
 
-## Run the Application
-
-```bash
-uv run uvicorn multi_provider_ai_backend.main:app --reload
-```
-
-Health endpoint:
+## Project Structure
 
 ```text
-GET /health
-```
+multi-provider-ai-backend/
+├── src/
+│   └── multi_provider_ai_backend/
+│       ├── api/
+│       │   └── routes/
+│       ├── core/
+│       ├── schemas/
+│       ├── dependencies/
+│       ├── providers/
+│       │   ├── gemini/
+│       │   └── coarena/
+│       ├── services/
+│       ├── prompts/
+│       │   └── templates/
+│       ├── resilience/
+│       ├── middleware/
+│       ├── observability/
+│       ├── db/
+│       └── repositories/
+├── tests/
+│   ├── unit/
+│   ├── integration/
+│   └── api/
+├── .github/
+│   └── workflows/
+├── .env.example
+├── .gitignore
+├── .pre-commit-config.yaml
+├── pyproject.toml
+├── uv.lock
+└── README.md

@@ -1,0 +1,86 @@
+import pytest
+
+from multi_provider_ai_backend.core.config import Settings
+from multi_provider_ai_backend.providers.base import BaseLLMProvider
+from multi_provider_ai_backend.providers.factory import ProviderFactory
+from multi_provider_ai_backend.providers.models import (
+    ChatCompletionRequest,
+    ChatCompletionResponse,
+)
+from multi_provider_ai_backend.providers.registry import ProviderRegistry
+
+
+class FakeGeminiProvider(BaseLLMProvider):
+    @property
+    def provider_name(self) -> str:
+        return "gemini"
+
+    async def generate(
+        self,
+        request: ChatCompletionRequest,
+    ) -> ChatCompletionResponse:
+        return ChatCompletionResponse(
+            content="Gemini fake response",
+            provider=self.provider_name,
+            model=self.model,
+        )
+
+
+class FakeCoarenaProvider(BaseLLMProvider):
+    @property
+    def provider_name(self) -> str:
+        return "coarena"
+
+    async def generate(
+        self,
+        request: ChatCompletionRequest,
+    ) -> ChatCompletionResponse:
+        return ChatCompletionResponse(
+            content="Coarena fake response",
+            provider=self.provider_name,
+            model=self.model,
+        )
+
+
+def test_factory_creates_default_provider() -> None:
+    settings = Settings(default_provider="gemini", _env_file=None)
+    registry = ProviderRegistry()
+    registry.register("gemini", lambda: FakeGeminiProvider(model="fake-gemini-model"))
+
+    factory = ProviderFactory(settings=settings, registry=registry)
+    provider = factory.create()
+    assert isinstance(provider, FakeGeminiProvider)
+    assert provider.provider_name == "gemini"
+
+
+def test_factory_create_explicit_provider() -> None:
+    settings = Settings(default_provider="gemini", _env_file=None)
+
+    registry = ProviderRegistry()
+
+    registry.register("gemini", lambda: FakeGeminiProvider(model="fake-gemini-model"))
+
+    registry.register("coarena", lambda: FakeCoarenaProvider(model="fake-coarena-model"))
+
+    factory = ProviderFactory(settings=settings, registry=registry)
+
+    provider = factory.create("coarena")
+
+    assert isinstance(provider, FakeCoarenaProvider)
+    assert provider.provider_name == "coarena"
+
+
+def test_factory_raises_error_for_unregistered_provider() -> None:
+    settings = Settings(
+        default_provider="gemini",
+        _env_file=None,
+    )
+
+    registry = ProviderRegistry()
+    factory = ProviderFactory(
+        settings=settings,
+        registry=registry,
+    )
+
+    with pytest.raises(ValueError, match="is not registered"):
+        factory.create()
