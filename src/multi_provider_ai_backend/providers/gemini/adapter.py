@@ -7,7 +7,10 @@ from multi_provider_ai_backend.core.exceptions import (
     ServiceUnavailableException,
 )
 from multi_provider_ai_backend.providers.base import BaseLLMProvider
-from multi_provider_ai_backend.providers.models import ChatCompletionRequest, ChatCompletionResponse
+from multi_provider_ai_backend.providers.models import (
+    ChatCompletionRequest,
+    ChatCompletionResponse,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -15,8 +18,14 @@ logger = logging.getLogger(__name__)
 class GeminiProvider(BaseLLMProvider):
     base_url = "https://generativelanguage.googleapis.com/v1beta"
 
-    def __init__(self, api_key: str | None, model: str, http_client: httpx.AsyncClient) -> None:
+    def __init__(
+        self,
+        api_key: str | None,
+        model: str,
+        http_client: httpx.AsyncClient,
+    ) -> None:
         super().__init__(model=model)
+
         if not api_key:
             raise ServiceUnavailableException(message="Gemini API key is not configured.")
 
@@ -35,7 +44,7 @@ class GeminiProvider(BaseLLMProvider):
             message.content for message in request.messages if message.role == "system"
         ]
 
-        contents = []
+        contents: list[dict[str, object]] = []
 
         for message in request.messages:
             if message.role == "system":
@@ -54,12 +63,20 @@ class GeminiProvider(BaseLLMProvider):
             )
 
         if not contents:
-            raise ValueError("At least one use or assistant message is required.")
+            raise ValueError("At least one user or assistant message is required.")
 
-        payload: dict[str, object] = {"contents": contents}
+        payload: dict[str, object] = {
+            "contents": contents,
+        }
 
         if system_messages:
-            payload["systemInstruction"] = {"parts": [{"text": "\n\n".join(system_messages)}]}
+            payload["systemInstruction"] = {
+                "parts": [
+                    {
+                        "text": "\n\n".join(system_messages),
+                    }
+                ],
+            }
 
         generation_config: dict[str, object] = {}
 
@@ -77,27 +94,77 @@ class GeminiProvider(BaseLLMProvider):
         try:
             response = await self.http_client.post(
                 url,
-                headers={"x-goog-api-key": self.api_key, "Content-Type": "application/json"},
+                headers={
+                    "x-goog-api-key": self.api_key,
+                    "Content-Type": "application/json",
+                },
                 json=payload,
             )
 
             response.raise_for_status()
-            response_data = response.json()
+
+        except httpx.HTTPStatusError as exc:
+            provider_status_code = exc.response.status_code
+
+            logger.warning(
+                "Gemini API returned an HTTP error",
+                extra={
+                    "provider_status_code": provider_status_code,
+                },
+            )
+
+            raise ProviderAPIException(
+                provider=self.provider_name,
+                provider_status_code=provider_status_code,
+            ) from exc
+
+        except (httpx.TimeoutException, httpx.TransportError) as exc:
+            logger.warning(
+                "Gemini API connection failed",
+                extra={
+                    "error_type": type(exc).__name__,
+                },
+            )
+
+            raise ProviderAPIException(
+                provider=self.provider_name,
+                retryable=True,
+            ) from exc
 
         except httpx.HTTPError as exc:
-            logger.warning("Gemini API request failed", extra={"error_type": type(exc).__name__})
-            raise ProviderAPIException(provider=self.provider_name) from exc
+            logger.warning(
+                "Gemini HTTP request failed",
+                extra={
+                    "error_type": type(exc).__name__,
+                },
+            )
+
+            raise ProviderAPIException(
+                provider=self.provider_name,
+                retryable=False,
+            ) from exc
+
+        try:
+            response_data = response.json()
 
         except ValueError as exc:
             logger.warning(
-                "Gemini API returned invalid JSON", extra={"error_type": type(exc).__name__}
+                "Gemini API returned invalid JSON",
+                extra={
+                    "error_type": type(exc).__name__,
+                },
             )
 
-            raise ProviderAPIException(provider=self.provider_name) from exc
+            raise ProviderAPIException(
+                provider=self.provider_name,
+                message="Gemini returned an invalid JSON response.",
+                retryable=False,
+            ) from exc
 
         try:
             candidates = response_data["candidates"]
             parts = candidates[0]["content"]["parts"]
+
             generated_text = "".join(
                 part["text"] for part in parts if isinstance(part.get("text"), str)
             )
@@ -108,11 +175,19 @@ class GeminiProvider(BaseLLMProvider):
         except (KeyError, IndexError, TypeError, ValueError) as exc:
             logger.warning(
                 "Gemini API returned an unexpected response structure",
-                extra={"error_type": type(exc).__name__},
+                extra={
+                    "error_type": type(exc).__name__,
+                },
             )
 
-            raise ProviderAPIException(provider=self.provider_name) from exc
+            raise ProviderAPIException(
+                provider=self.provider_name,
+                message="Gemini returned an unexpected response structure.",
+                retryable=False,
+            ) from exc
 
         return ChatCompletionResponse(
-            content=generated_text, provider=self.provider_name, model=self.model
+            content=generated_text,
+            provider=self.provider_name,
+            model=self.model,
         )

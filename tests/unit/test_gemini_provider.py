@@ -98,18 +98,29 @@ async def test_gemini_provider_rejects_missing_api_key() -> None:
 
 
 @pytest.mark.asyncio
-async def test_gemini_provider_handles_http_error() -> None:
+@pytest.mark.parametrize(
+    ("status_code", "expected_retryable"),
+    [
+        (401, False),
+        (429, True),
+        (503, True),
+    ],
+)
+async def test_gemini_provider_classifies_http_errors(
+    status_code: int,
+    expected_retryable: bool,
+) -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(
-            401,
-            json={"error": {"message": "Invalid API key"}},
+            status_code,
+            json={"error": {"message": "Gemini API error"}},
         )
 
     transport = httpx.MockTransport(handler)
 
     async with httpx.AsyncClient(transport=transport) as client:
         provider = GeminiProvider(
-            api_key="invalid-key",
+            api_key="test-key",
             model="test-model",
             http_client=client,
         )
@@ -118,8 +129,73 @@ async def test_gemini_provider_handles_http_error() -> None:
             messages=(ChatMessage(role="user", content="Hello"),),
         )
 
-        with pytest.raises(ProviderAPIException):
+        with pytest.raises(ProviderAPIException) as exc_info:
             await provider.generate(request)
+
+    exception = exc_info.value
+
+    assert exception.status_code == 502
+    assert exception.provider_status_code == status_code
+    assert exception.retryable is expected_retryable
+    assert exception.provider == "gemini"
+
+
+@pytest.mark.asyncio
+async def test_gemini_provider_classifies_timeout_as_retryable() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("Request timed out")
+
+    transport = httpx.MockTransport(handler)
+
+    async with httpx.AsyncClient(transport=transport) as client:
+        provider = GeminiProvider(
+            api_key="test-key",
+            model="test-model",
+            http_client=client,
+        )
+
+        request = ChatCompletionRequest(
+            messages=(ChatMessage(role="user", content="Hello"),),
+        )
+
+        with pytest.raises(ProviderAPIException) as exc_info:
+            await provider.generate(request)
+
+    exception = exc_info.value
+
+    assert exception.provider == "gemini"
+    assert exception.provider_status_code is None
+    assert exception.retryable is True
+
+
+@pytest.mark.asyncio
+async def test_gemini_provider_classifies_invalid_json_as_non_retryable() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            content=b"invalid-json",
+        )
+
+    transport = httpx.MockTransport(handler)
+
+    async with httpx.AsyncClient(transport=transport) as client:
+        provider = GeminiProvider(
+            api_key="test-key",
+            model="test-model",
+            http_client=client,
+        )
+
+        request = ChatCompletionRequest(
+            messages=(ChatMessage(role="user", content="Hello"),),
+        )
+
+        with pytest.raises(ProviderAPIException) as exc_info:
+            await provider.generate(request)
+
+    exception = exc_info.value
+
+    assert exception.provider == "gemini"
+    assert exception.retryable is False
 
 
 @pytest.mark.asyncio
@@ -143,5 +219,7 @@ async def test_gemini_provider_handles_unexpected_response() -> None:
             messages=(ChatMessage(role="user", content="Hello"),),
         )
 
-        with pytest.raises(ProviderAPIException):
+        with pytest.raises(ProviderAPIException) as exc_info:
             await provider.generate(request)
+
+    assert exc_info.value.retryable is False

@@ -77,19 +77,50 @@ class CoarenaProvider(BaseLLMProvider):
             )
 
             response.raise_for_status()
-            response_data = response.json()
 
-        except httpx.HTTPError as exc:
-            print(exc)
+        except httpx.HTTPStatusError as exc:
+            provider_status_code = exc.response.status_code
+
             logger.warning(
-                "Coarena API request failed",
+                "Coarena API returned an HTTP error",
+                extra={
+                    "provider_status_code": provider_status_code,
+                },
+            )
+
+            raise ProviderAPIException(
+                provider=self.provider_name,
+                provider_status_code=provider_status_code,
+            ) from exc
+
+        except (httpx.TimeoutException, httpx.TransportError) as exc:
+            logger.warning(
+                "Coarena API connection failed",
                 extra={
                     "error_type": type(exc).__name__,
                 },
             )
+
             raise ProviderAPIException(
                 provider=self.provider_name,
+                retryable=True,
             ) from exc
+
+        except httpx.HTTPError as exc:
+            logger.warning(
+                "Coarena HTTP request failed",
+                extra={
+                    "error_type": type(exc).__name__,
+                },
+            )
+
+            raise ProviderAPIException(
+                provider=self.provider_name,
+                retryable=False,
+            ) from exc
+
+        try:
+            response_data = response.json()
 
         except ValueError as exc:
             logger.warning(
@@ -98,8 +129,11 @@ class CoarenaProvider(BaseLLMProvider):
                     "error_type": type(exc).__name__,
                 },
             )
+
             raise ProviderAPIException(
                 provider=self.provider_name,
+                message="Coarena returned an invalid JSON response.",
+                retryable=False,
             ) from exc
 
         try:
@@ -122,8 +156,11 @@ class CoarenaProvider(BaseLLMProvider):
                     "error_type": type(exc).__name__,
                 },
             )
+
             raise ProviderAPIException(
                 provider=self.provider_name,
+                message="Coarena returned an unexpected response structure.",
+                retryable=False,
             ) from exc
 
         return ChatCompletionResponse(
