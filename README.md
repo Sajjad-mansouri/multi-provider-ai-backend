@@ -66,6 +66,18 @@ The project currently supports Gemini and Coarena through separate provider adap
 - Provider-independent request and response models
 - Mock-based provider tests without real API calls
 
+### Stage 4 — Chat Service & API
+
+- Provider-independent ChatService
+- Chat API request and response schemas
+- HTTP request validation
+- Provider selection through chat requests
+- Default provider selection through application settings
+- Chat service dependency injection
+- POST /chat/completions endpoint
+- Conversion between API schemas and provider models
+- Unit tests for ChatService
+- API tests using dependency overrides
 ## Project Structure
 
 ```text

@@ -75,10 +75,12 @@ class CoarenaProvider(BaseLLMProvider):
                 },
                 json=payload,
             )
+
             response.raise_for_status()
             response_data = response.json()
 
         except httpx.HTTPError as exc:
+            print(exc)
             logger.warning(
                 "Coarena API request failed",
                 extra={

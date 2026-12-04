@@ -1,0 +1,133 @@
+import pytest
+
+from multi_provider_ai_backend.core.config import Settings
+from multi_provider_ai_backend.providers.base import BaseLLMProvider
+from multi_provider_ai_backend.providers.factory import ProviderFactory
+from multi_provider_ai_backend.providers.models import ChatCompletionRequest, ChatCompletionResponse
+from multi_provider_ai_backend.providers.registry import ProviderRegistry
+from multi_provider_ai_backend.schemas.chat import ChatCompletionInput
+from multi_provider_ai_backend.services.chat import ChatService
+
+
+class FakeProvider(BaseLLMProvider):
+    @property
+    def provider_name(self) -> str:
+        return "fake"
+
+    async def generate(self, request: ChatCompletionRequest) -> ChatCompletionResponse:
+
+        return ChatCompletionResponse(
+            content=f"Received {len(request.messages)} messages",
+            provider=self.provider_name,
+            model=self.model,
+        )
+
+
+@pytest.mark.asyncio
+async def test_chat_service_uses_default_provider() -> None:
+    settings = Settings(default_provider="gemini", _env_file=None)
+
+    registry = ProviderRegistry()
+    registry.register("gemini", lambda: FakeProvider(model="fake-gemini-model"))
+
+    factory = ProviderFactory(settings=settings, registry=registry)
+
+    service = ChatService(provider_factory=factory)
+
+    request = ChatCompletionInput(messages=({"role": "user", "content": "Hello"},))
+
+    result = await service.complete(request)
+
+    assert result.content == "Received 1 messages"
+    assert result.provider == "fake"
+    assert result.model == "fake-gemini-model"
+
+
+@pytest.mark.asyncio
+async def test_chat_service_uses_explicit_provider() -> None:
+    settings = Settings(
+        default_provider="gemini",
+        _env_file=None,
+    )
+
+    registry = ProviderRegistry()
+    registry.register(
+        "gemini",
+        lambda: FakeProvider(model="fake-gemini-model"),
+    )
+    registry.register(
+        "coarena",
+        lambda: FakeProvider(model="fake-coarena-model"),
+    )
+
+    factory = ProviderFactory(
+        settings=settings,
+        registry=registry,
+    )
+
+    service = ChatService(
+        provider_factory=factory,
+    )
+
+    request = ChatCompletionInput(
+        provider="coarena",
+        messages=({"role": "user", "content": "Hello"},),
+    )
+
+    result = await service.complete(request)
+
+    assert result.model == "fake-coarena-model"
+
+
+@pytest.mark.asyncio
+async def test_chat_service_forwards_request_parameters() -> None:
+    captured_request: ChatCompletionRequest | None = None
+
+    class CapturingProvider(FakeProvider):
+        async def generate(
+            self,
+            request: ChatCompletionRequest,
+        ) -> ChatCompletionResponse:
+            nonlocal captured_request
+            captured_request = request
+
+            return ChatCompletionResponse(
+                content="Captured",
+                provider=self.provider_name,
+                model=self.model,
+            )
+
+    settings = Settings(
+        default_provider="gemini",
+        _env_file=None,
+    )
+
+    registry = ProviderRegistry()
+    registry.register(
+        "gemini",
+        lambda: CapturingProvider(model="fake-model"),
+    )
+
+    service = ChatService(
+        provider_factory=ProviderFactory(
+            settings=settings,
+            registry=registry,
+        ),
+    )
+
+    request = ChatCompletionInput(
+        messages=(
+            {"role": "system", "content": "Be concise"},
+            {"role": "user", "content": "Hello"},
+        ),
+        temperature=0.4,
+        max_tokens=120,
+    )
+
+    await service.complete(request)
+
+    assert captured_request is not None
+    assert len(captured_request.messages) == 2
+    assert captured_request.messages[0].role == "system"
+    assert captured_request.temperature == 0.4
+    assert captured_request.max_tokens == 120
