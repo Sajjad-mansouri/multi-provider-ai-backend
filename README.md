@@ -78,6 +78,20 @@ The project currently supports Gemini and Coarena through separate provider adap
 - Conversion between API schemas and provider models
 - Unit tests for ChatService
 - API tests using dependency overrides
+
+### Stage 5 — Prompt Engineering & Management
+
+- PromptTemplate model
+- Named and versioned prompt templates
+- Default chat system prompt
+- PromptBuilder for message preparation
+- Automatic system instruction injection
+- Preservation of existing system and developer messages
+- PromptBuilder integration with ChatService
+- Prompt dependency injection
+- Unit tests for prompt templates and builder
+- ChatService tests with prompt integration
+
 ## Project Structure
 
 ```text

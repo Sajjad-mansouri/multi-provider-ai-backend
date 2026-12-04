@@ -1,6 +1,7 @@
 import pytest
 
 from multi_provider_ai_backend.core.config import Settings
+from multi_provider_ai_backend.prompts.builder import PromptBuilder
 from multi_provider_ai_backend.providers.base import BaseLLMProvider
 from multi_provider_ai_backend.providers.factory import ProviderFactory
 from multi_provider_ai_backend.providers.models import ChatCompletionRequest, ChatCompletionResponse
@@ -32,13 +33,16 @@ async def test_chat_service_uses_default_provider() -> None:
 
     factory = ProviderFactory(settings=settings, registry=registry)
 
-    service = ChatService(provider_factory=factory)
+    service = ChatService(
+        provider_factory=factory,
+        prompt_builder=PromptBuilder(),
+    )
 
     request = ChatCompletionInput(messages=({"role": "user", "content": "Hello"},))
 
     result = await service.complete(request)
 
-    assert result.content == "Received 1 messages"
+    assert result.content == "Received 2 messages"
     assert result.provider == "fake"
     assert result.model == "fake-gemini-model"
 
@@ -67,6 +71,7 @@ async def test_chat_service_uses_explicit_provider() -> None:
 
     service = ChatService(
         provider_factory=factory,
+        prompt_builder=PromptBuilder(),
     )
 
     request = ChatCompletionInput(
@@ -113,6 +118,7 @@ async def test_chat_service_forwards_request_parameters() -> None:
             settings=settings,
             registry=registry,
         ),
+        prompt_builder=PromptBuilder(),
     )
 
     request = ChatCompletionInput(

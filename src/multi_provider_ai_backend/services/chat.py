@@ -1,3 +1,4 @@
+from multi_provider_ai_backend.prompts.builder import PromptBuilder
 from multi_provider_ai_backend.providers.factory import ProviderFactory
 from multi_provider_ai_backend.providers.models import (
     ChatCompletionRequest,
@@ -8,17 +9,19 @@ from multi_provider_ai_backend.schemas.chat import ChatCompletionInput
 
 
 class ChatService:
-    def __init__(self, provider_factory: ProviderFactory) -> None:
+    def __init__(self, provider_factory: ProviderFactory, prompt_builder: PromptBuilder) -> None:
         self.provider_factory = provider_factory
+        self.prompt_builder = prompt_builder
 
     async def complete(self, request: ChatCompletionInput) -> ChatCompletionResponse:
         provider = self.provider_factory.create(request.provider)
 
+        messages = tuple(
+            ChatMessage(role=message.role, content=message.content) for message in request.messages
+        )
+        prepared_messages = self.prompt_builder.build(messages=messages)
         provider_request = ChatCompletionRequest(
-            messages=tuple(
-                ChatMessage(role=message.role, content=message.content)
-                for message in request.messages
-            ),
+            messages=prepared_messages,
             temperature=request.temperature,
             max_tokens=request.max_tokens,
         )
