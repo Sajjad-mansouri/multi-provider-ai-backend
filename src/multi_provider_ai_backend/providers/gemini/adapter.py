@@ -86,6 +86,9 @@ class GeminiProvider(BaseLLMProvider):
         if request.max_tokens is not None:
             generation_config["maxOutputTokens"] = request.max_tokens
 
+        if request.response_format == "json":
+            generation_config["responseMimeType"] = "application/json"
+
         if generation_config:
             payload["generationConfig"] = generation_config
 

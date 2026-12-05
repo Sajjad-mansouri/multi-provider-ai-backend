@@ -60,6 +60,11 @@ class CoarenaProvider(BaseLLMProvider):
             ],
         }
 
+        if request.response_format == "json":
+            payload["response_format"] = {
+                "type": "json_object",
+            }
+
         if request.temperature is not None:
             payload["temperature"] = request.temperature
 
