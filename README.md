@@ -112,6 +112,17 @@ The project currently supports Gemini and Coarena through separate provider adap
 - Injectable sleep function for deterministic tests
 - Unit tests for retry policies and execution
 
+#### Timeout Management
+- Configurable provider connection timeout
+- Configurable provider read timeout
+- Configurable provider write timeout
+- Configurable connection pool timeout
+- Centralized TimeoutPolicy
+- HTTPX timeout integration
+- Environment-based timeout configuration
+- Timeout policy validation
+- Unit tests for timeout configuration
+
 ## Project Structure
 
 ```text

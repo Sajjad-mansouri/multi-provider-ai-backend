@@ -11,6 +11,7 @@ from multi_provider_ai_backend.providers.coarena.adapter import CoarenaProvider
 from multi_provider_ai_backend.providers.factory import ProviderFactory
 from multi_provider_ai_backend.providers.gemini.adapter import GeminiProvider
 from multi_provider_ai_backend.providers.registry import ProviderRegistry
+from multi_provider_ai_backend.resilience.timeout import TimeoutPolicy
 
 logger = logging.getLogger(__name__)
 
@@ -20,7 +21,13 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings = app.state.settings
     configure_logging(settings.log_level)
 
-    http_client = httpx.AsyncClient(timeout=httpx.Timeout(30.0, connect=5.0))
+    timeout_policy = TimeoutPolicy(
+        connect=settings.provider_connect_timeout,
+        read=settings.provider_read_timeout,
+        write=settings.provider_write_timeout,
+        pool=settings.provider_pool_timeout,
+    )
+    http_client = httpx.AsyncClient(timeout=timeout_policy.to_httpx_timeout())
     try:
         provider_registry = ProviderRegistry()
         provider_registry.register(

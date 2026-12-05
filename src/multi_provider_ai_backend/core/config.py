@@ -33,6 +33,27 @@ class Settings(BaseSettings):
     coarena_api_key: SecretStr | None = None
     coarena_model: str = "gpt-6-luna"
 
+    provider_connect_timeout: float = Field(
+        default=5.0,
+        gt=0,
+        allow_inf_nan=False,
+    )
+    provider_read_timeout: float = Field(
+        default=30.0,
+        gt=0,
+        allow_inf_nan=False,
+    )
+    provider_write_timeout: float = Field(
+        default=10.0,
+        gt=0,
+        allow_inf_nan=False,
+    )
+    provider_pool_timeout: float = Field(
+        default=5.0,
+        gt=0,
+        allow_inf_nan=False,
+    )
+
 
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:
