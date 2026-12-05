@@ -136,6 +136,15 @@ The project currently supports Gemini and Coarena through separate provider adap
 - Fake clock-based unit tests
 - Provider isolation tests
 
+#### Provider Fallback
+- Automatic fallback between Gemini and Coarena
+- Retryable provider failure detection
+- Circuit-breaker-aware fallback
+- Explicit provider selection preservation
+- Configurable fallback enablement
+- Independent retry and circuit breaker execution per provider
+- Unit tests for fallback behavior
+
 ## Project Structure
 
 ```text

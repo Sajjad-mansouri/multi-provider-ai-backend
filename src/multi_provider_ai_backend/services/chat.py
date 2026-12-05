@@ -5,6 +5,12 @@ from multi_provider_ai_backend.providers.models import (
     ChatCompletionResponse,
     ChatMessage,
 )
+from multi_provider_ai_backend.resilience.circuit_breaker_registry import (
+    CircuitBreakerRegistry,
+)
+from multi_provider_ai_backend.resilience.fallback import (
+    ProviderFallbackExecutor,
+)
 from multi_provider_ai_backend.resilience.retry import RetryExecutor
 from multi_provider_ai_backend.schemas.chat import ChatCompletionInput
 
@@ -14,23 +20,80 @@ class ChatService:
         self,
         provider_factory: ProviderFactory,
         prompt_builder: PromptBuilder,
-        retry_excutor: RetryExecutor | None = None,
+        retry_executor: RetryExecutor | None = None,
+        circuit_breaker_registry: CircuitBreakerRegistry | None = None,
+        fallback_executor: ProviderFallbackExecutor | None = None,
     ) -> None:
         self.provider_factory = provider_factory
         self.prompt_builder = prompt_builder
-        self.retry_excutor = retry_excutor or RetryExecutor()
+        self.retry_executor = retry_executor or RetryExecutor()
+        self.circuit_breaker_registry = circuit_breaker_registry
+        self.fallback_executor = fallback_executor or ProviderFallbackExecutor(enabled=False)
 
-    async def complete(self, request: ChatCompletionInput) -> ChatCompletionResponse:
-        provider = self.provider_factory.create(request.provider)
+    async def complete(
+        self,
+        request: ChatCompletionInput,
+    ) -> ChatCompletionResponse:
+        primary_provider_name = request.provider or self.provider_factory.settings.default_provider
+
+        fallback_provider_name = None
+
+        if request.provider is None and self.fallback_executor.enabled:
+            fallback_provider_name = self._get_fallback_provider_name(primary_provider_name)
 
         messages = tuple(
-            ChatMessage(role=message.role, content=message.content) for message in request.messages
+            ChatMessage(
+                role=message.role,
+                content=message.content,
+            )
+            for message in request.messages
         )
-        prepared_messages = self.prompt_builder.build(messages=messages)
+
+        prepared_messages = self.prompt_builder.build(
+            messages=messages,
+        )
+
         provider_request = ChatCompletionRequest(
             messages=prepared_messages,
             temperature=request.temperature,
             max_tokens=request.max_tokens,
         )
 
-        return await self.retry_excutor.execute(lambda: provider.generate(provider_request))
+        async def execute_provider(
+            provider_name: str,
+        ) -> ChatCompletionResponse:
+            provider = self.provider_factory.create(provider_name)
+
+            async def generate() -> ChatCompletionResponse:
+                return await provider.generate(provider_request)
+
+            async def retry_operation() -> ChatCompletionResponse:
+                return await self.retry_executor.execute(generate)
+
+            if self.circuit_breaker_registry is None:
+                return await retry_operation()
+
+            circuit_breaker = self.circuit_breaker_registry.get(provider.provider_name)
+
+            return await circuit_breaker.execute(retry_operation)
+
+        return await self.fallback_executor.execute(
+            primary_provider=primary_provider_name,
+            fallback_provider=fallback_provider_name,
+            operation=execute_provider,
+        )
+
+    @staticmethod
+    def _get_fallback_provider_name(
+        primary_provider: str,
+    ) -> str:
+        fallback_providers = {
+            "gemini": "coarena",
+            "coarena": "gemini",
+        }
+
+        try:
+            return fallback_providers[primary_provider]
+
+        except KeyError as exc:
+            raise ValueError(f"No fallback provider configured for '{primary_provider}'.") from exc

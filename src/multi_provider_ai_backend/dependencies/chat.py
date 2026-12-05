@@ -7,6 +7,9 @@ from multi_provider_ai_backend.dependencies.container import (
 )
 from multi_provider_ai_backend.dependencies.providers import ProviderFactoryDep
 from multi_provider_ai_backend.prompts.builder import PromptBuilder
+from multi_provider_ai_backend.resilience.fallback import (
+    ProviderFallbackExecutor,
+)
 from multi_provider_ai_backend.services.chat import ChatService
 
 
@@ -18,6 +21,9 @@ def get_chat_service(
         provider_factory=provider_factory,
         prompt_builder=PromptBuilder(),
         circuit_breaker_registry=circuit_breaker_registry,
+        fallback_executor=ProviderFallbackExecutor(
+            enabled=provider_factory.settings.provider_fallback_enabled,
+        ),
     )
 
 

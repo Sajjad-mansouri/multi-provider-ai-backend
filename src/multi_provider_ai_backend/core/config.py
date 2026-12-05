@@ -26,6 +26,7 @@ class Settings(BaseSettings):
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITITCAL"] = "INFO"
 
     default_provider: Literal["gemini", "coarena"] = "gemini"
+    provider_fallback_enabled: bool = True
 
     gemini_api_key: SecretStr | None = None
     gemini_model: str = Field(default="gemini-2.5-flash", min_length=1)
