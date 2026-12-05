@@ -1,4 +1,5 @@
 from collections.abc import AsyncIterator
+from contextlib import aclosing
 
 from multi_provider_ai_backend.prompts.builder import PromptBuilder
 from multi_provider_ai_backend.providers.factory import ProviderFactory
@@ -46,5 +47,6 @@ class StreamingService:
 
         provider = self.provider_factory.create(provider_name)
 
-        async for chunk in provider.stream(provider_request):
-            yield chunk
+        async with aclosing(provider.stream(provider_request)) as provider_stream:
+            async for chunk in provider_stream:
+                yield chunk
