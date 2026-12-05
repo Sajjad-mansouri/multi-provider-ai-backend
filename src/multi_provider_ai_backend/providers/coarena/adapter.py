@@ -91,6 +91,7 @@ class CoarenaProvider(BaseLLMProvider):
             raise ProviderAPIException(
                 provider=self.provider_name,
                 provider_status_code=provider_status_code,
+                retry_after=exc.response.headers.get("Retry-After"),
             ) from exc
 
         except (httpx.TimeoutException, httpx.TransportError) as exc:

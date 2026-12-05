@@ -58,6 +58,26 @@ class ServiceUnavailableException(ApplicationException):
         )
 
 
+class CircuitBreakerOpenException(ApplicationException):
+    def __init__(
+        self,
+        provider: str,
+        retry_after_seconds: float,
+    ) -> None:
+        super().__init__(
+            message=f"Circuit breaker is open for provider '{provider}'.",
+            code="PROVIDER_CIRCUIT_OPEN",
+            status_code=503,
+            details={
+                "provider": provider,
+                "retry_after_seconds": round(retry_after_seconds, 2),
+            },
+        )
+
+        self.provider = provider
+        self.retry_after_seconds = retry_after_seconds
+
+
 class ProviderAPIException(ApplicationException):
     RETRYABLE_STATUS_CODES = frozenset({408, 429, 500, 502, 503, 504})
 

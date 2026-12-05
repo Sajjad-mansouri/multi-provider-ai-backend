@@ -11,6 +11,12 @@ from multi_provider_ai_backend.providers.coarena.adapter import CoarenaProvider
 from multi_provider_ai_backend.providers.factory import ProviderFactory
 from multi_provider_ai_backend.providers.gemini.adapter import GeminiProvider
 from multi_provider_ai_backend.providers.registry import ProviderRegistry
+from multi_provider_ai_backend.resilience.circuit_breaker import (
+    CircuitBreakerPolicy,
+)
+from multi_provider_ai_backend.resilience.circuit_breaker_registry import (
+    CircuitBreakerRegistry,
+)
 from multi_provider_ai_backend.resilience.timeout import TimeoutPolicy
 
 logger = logging.getLogger(__name__)
@@ -27,9 +33,14 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         write=settings.provider_write_timeout,
         pool=settings.provider_pool_timeout,
     )
-    http_client = httpx.AsyncClient(timeout=timeout_policy.to_httpx_timeout())
+
+    http_client = httpx.AsyncClient(
+        timeout=timeout_policy.to_httpx_timeout(),
+    )
+
     try:
         provider_registry = ProviderRegistry()
+
         provider_registry.register(
             "gemini",
             lambda: GeminiProvider(
@@ -53,18 +64,34 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
                 http_client=http_client,
             ),
         )
+
         provider_factory = ProviderFactory(
             settings=settings,
             registry=provider_registry,
         )
 
-        container = ApplicationContainer(
-            settings=app.state.settings,
-            provider_factory=provider_factory,
+        circuit_breaker_policy = CircuitBreakerPolicy(
+            failure_threshold=settings.circuit_breaker_failure_threshold,
+            recovery_timeout=settings.circuit_breaker_recovery_timeout,
         )
+
+        circuit_breaker_registry = CircuitBreakerRegistry(
+            providers=("gemini", "coarena"),
+            policy=circuit_breaker_policy,
+        )
+
+        container = ApplicationContainer(
+            settings=settings,
+            provider_factory=provider_factory,
+            circuit_breaker_registry=circuit_breaker_registry,
+        )
+
         app.state.container = container
 
-        logger.info("Application startup completed", extra={"app_name": settings.app_name})
+        logger.info(
+            "Application startup completed",
+            extra={"app_name": settings.app_name},
+        )
 
         yield
 

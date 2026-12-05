@@ -123,6 +123,19 @@ The project currently supports Gemini and Coarena through separate provider adap
 - Timeout policy validation
 - Unit tests for timeout configuration
 
+#### Circuit Breaker
+- CLOSED, OPEN, and HALF_OPEN states
+- Configurable consecutive failure threshold
+- Configurable recovery timeout
+- Single half-open probe protection
+- Async-safe state transitions with asyncio.Lock
+- Independent circuit breakers per provider
+- CircuitBreakerRegistry
+- Dedicated circuit-open application exception
+- Circuit breaker integration with RetryExecutor
+- Fake clock-based unit tests
+- Provider isolation tests
+
 ## Project Structure
 
 ```text

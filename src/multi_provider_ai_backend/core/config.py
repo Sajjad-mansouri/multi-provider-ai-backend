@@ -54,6 +54,16 @@ class Settings(BaseSettings):
         allow_inf_nan=False,
     )
 
+    circuit_breaker_failure_threshold: int = Field(
+        default=5,
+        ge=1,
+    )
+    circuit_breaker_recovery_timeout: float = Field(
+        default=30.0,
+        gt=0,
+        allow_inf_nan=False,
+    )
+
 
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:
