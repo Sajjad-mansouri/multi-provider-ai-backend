@@ -74,7 +74,7 @@ The project currently supports Gemini and Coarena through separate provider adap
 - Provider selection through chat requests
 - Default provider selection through application settings
 - Chat service dependency injection
-- POST /chat/completions endpoint
+- `POST /chat/completions` endpoint
 - Conversion between API schemas and provider models
 - Unit tests for ChatService
 - API tests using dependency overrides
@@ -95,6 +95,7 @@ The project currently supports Gemini and Coarena through separate provider adap
 ### Stage 6 — Provider Reliability & Resilience
 
 #### Provider Error Classification
+
 - Unified provider error classification
 - Provider HTTP status preservation
 - Retryable and non-retryable error identification
@@ -102,6 +103,7 @@ The project currently supports Gemini and Coarena through separate provider adap
 - Gemini and Coarena adapter error handling
 
 #### Retry Policy & Mechanism
+
 - Configurable retry policy
 - Maximum retry attempts
 - Exponential backoff
@@ -113,6 +115,7 @@ The project currently supports Gemini and Coarena through separate provider adap
 - Unit tests for retry policies and execution
 
 #### Timeout Management
+
 - Configurable provider connection timeout
 - Configurable provider read timeout
 - Configurable provider write timeout
@@ -124,6 +127,7 @@ The project currently supports Gemini and Coarena through separate provider adap
 - Unit tests for timeout configuration
 
 #### Circuit Breaker
+
 - CLOSED, OPEN, and HALF_OPEN states
 - Configurable consecutive failure threshold
 - Configurable recovery timeout
@@ -137,6 +141,7 @@ The project currently supports Gemini and Coarena through separate provider adap
 - Provider isolation tests
 
 #### Provider Fallback
+
 - Automatic fallback between Gemini and Coarena
 - Retryable provider failure detection
 - Circuit-breaker-aware fallback
@@ -145,8 +150,8 @@ The project currently supports Gemini and Coarena through separate provider adap
 - Independent retry and circuit breaker execution per provider
 - Unit tests for fallback behavior
 
-
 #### Resilience Integration
+
 - Integrated Retry, Circuit Breaker, and Provider Fallback
 - Retry exhaustion handling
 - Circuit-breaker-aware fallback
@@ -154,6 +159,74 @@ The project currently supports Gemini and Coarena through separate provider adap
 - Explicit provider selection preservation
 - Integration tests for complete resilience flows
 
+### Stage 7 — Structured Outputs & Response Validation
+
+- Provider-independent response format schema
+- Structured output request configuration
+- JSON response format support
+- Provider-specific structured output payload construction
+- Gemini structured output configuration
+- Coarena structured output configuration
+- JSON response parsing
+- JSON object validation
+- Dedicated structured output parsing exception
+- Dedicated structured output validation exception
+- Structured output API endpoint
+- Preservation of normal text chat behavior
+- Unit and API tests for structured output handling
+
+### Stage 8 — Streaming Responses
+
+#### Provider Streaming Contract
+
+- Provider-independent streaming interface
+- `ChatCompletionStreamChunk` model
+- Asynchronous streaming contract
+- Compatibility with existing non-streaming provider implementations
+
+#### Streaming Provider Adapters
+
+- Gemini streaming support
+- Coarena streaming support through its OpenAI-compatible API
+- HTTPX asynchronous streaming requests
+- Server-Sent Events (SSE) parsing
+- Provider-specific streaming response extraction
+- Streaming error classification
+- Handling of malformed streaming events
+- Unit tests for both provider adapters
+
+#### Streaming Service & Dependency Injection
+
+- Provider-independent StreamingService
+- PromptBuilder integration
+- Provider selection through request or application settings
+- Streaming service dependency injection
+- Lazy asynchronous stream consumption
+- Provider stream lifecycle management
+
+#### Streaming API
+
+- `POST /chat/completions/stream` endpoint
+- Server-Sent Events response format
+- Incremental chunk delivery
+- `chunk`, `done`, and `error` SSE events
+- JSON serialization of streaming events
+- Standardized streaming error responses
+- API tests for successful and failed streaming responses
+
+#### Streaming Lifecycle Management
+
+- Explicit asynchronous stream cleanup
+- Provider stream closure
+- Service stream closure
+- Generator lifecycle tests
+- Client disconnect cleanup handling
+
+#### Verification
+
+- Ruff lint checks
+- Ruff formatting checks
+- Full test suite verification
 
 ## Project Structure
 
@@ -168,7 +241,10 @@ multi-provider-ai-backend/
 │       ├── dependencies/
 │       ├── providers/
 │       │   ├── gemini/
-│       │   └── coarena/
+│       │   ├── coarena/
+│       │   ├── base.py
+│       │   ├── models.py
+│       │   └── sse.py
 │       ├── services/
 │       ├── prompts/
 │       │   └── templates/
@@ -189,3 +265,23 @@ multi-provider-ai-backend/
 ├── pyproject.toml
 ├── uv.lock
 └── README.md
+```
+
+## Project Status
+
+- Stage 0 — Project Initialization: Completed
+- Stage 1 — Application Foundation: Completed
+- Stage 2 — Observability and Error Handling: Completed
+- Stage 3 — LLM Provider Architecture: Completed
+- Stage 4 — Chat Service & API: Completed
+- Stage 5 — Prompt Engineering & Management: Completed
+- Stage 6 — Provider Reliability & Resilience: Completed
+- Stage 7 — Structured Outputs & Response Validation: Completed
+- Stage 8 — Streaming Responses: Completed
+
+Upcoming stages:
+
+- Stage 9 — Token Usage & Cost Tracking
+- Stage 10 — Observability & Monitoring
+- Stage 11 — Database & Repository Layer
+- Stage 12 — Production Readiness
