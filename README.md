@@ -145,6 +145,16 @@ The project currently supports Gemini and Coarena through separate provider adap
 - Independent retry and circuit breaker execution per provider
 - Unit tests for fallback behavior
 
+
+#### Resilience Integration
+- Integrated Retry, Circuit Breaker, and Provider Fallback
+- Retry exhaustion handling
+- Circuit-breaker-aware fallback
+- Independent provider resilience execution
+- Explicit provider selection preservation
+- Integration tests for complete resilience flows
+
+
 ## Project Structure
 
 ```text
