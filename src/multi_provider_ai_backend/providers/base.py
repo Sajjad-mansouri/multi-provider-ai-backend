@@ -1,8 +1,10 @@
 from abc import ABC, abstractmethod
+from collections.abc import AsyncIterator
 
 from multi_provider_ai_backend.providers.models import (
     ChatCompletionRequest,
     ChatCompletionResponse,
+    ChatCompletionStreamChunk,
 )
 
 
@@ -21,3 +23,11 @@ class BaseLLMProvider(ABC):
         request: ChatCompletionRequest,
     ) -> ChatCompletionResponse:
         raise NotImplementedError
+
+    def stream(
+        self,
+        request: ChatCompletionRequest,
+    ) -> AsyncIterator[ChatCompletionStreamChunk]:
+        raise NotImplementedError(
+            f"Streaming is not implemented for provider '{self.provider_name}'."
+        )

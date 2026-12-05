@@ -27,3 +27,11 @@ class ChatCompletionResponse(BaseModel):
     content: str
     provider: str
     model: str
+
+
+class ChatCompletionStreamChunk(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    content: str
+    provider: str = Field(min_length=1)
+    model: str = Field(min_length=1)
