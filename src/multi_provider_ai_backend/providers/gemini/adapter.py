@@ -1,4 +1,6 @@
+import json
 import logging
+from collections.abc import AsyncIterator
 
 import httpx
 
@@ -10,7 +12,9 @@ from multi_provider_ai_backend.providers.base import BaseLLMProvider
 from multi_provider_ai_backend.providers.models import (
     ChatCompletionRequest,
     ChatCompletionResponse,
+    ChatCompletionStreamChunk,
 )
+from multi_provider_ai_backend.providers.sse import iter_sse_data
 
 logger = logging.getLogger(__name__)
 
@@ -36,10 +40,10 @@ class GeminiProvider(BaseLLMProvider):
     def provider_name(self) -> str:
         return "gemini"
 
-    async def generate(
+    def _build_payload(
         self,
         request: ChatCompletionRequest,
-    ) -> ChatCompletionResponse:
+    ) -> dict[str, object]:
         system_messages = [
             message.content for message in request.messages if message.role == "system"
         ]
@@ -92,15 +96,25 @@ class GeminiProvider(BaseLLMProvider):
         if generation_config:
             payload["generationConfig"] = generation_config
 
+        return payload
+
+    def _build_headers(self) -> dict[str, str]:
+        return {
+            "x-goog-api-key": self.api_key,
+            "Content-Type": "application/json",
+        }
+
+    async def generate(
+        self,
+        request: ChatCompletionRequest,
+    ) -> ChatCompletionResponse:
+        payload = self._build_payload(request)
         url = f"{self.base_url}/models/{self.model}:generateContent"
 
         try:
             response = await self.http_client.post(
                 url,
-                headers={
-                    "x-goog-api-key": self.api_key,
-                    "Content-Type": "application/json",
-                },
+                headers=self._build_headers(),
                 json=payload,
             )
 
@@ -194,3 +208,113 @@ class GeminiProvider(BaseLLMProvider):
             provider=self.provider_name,
             model=self.model,
         )
+
+    async def stream(
+        self,
+        request: ChatCompletionRequest,
+    ) -> AsyncIterator[ChatCompletionStreamChunk]:
+        payload = self._build_payload(request)
+        url = f"{self.base_url}/models/{self.model}:streamGenerateContent"
+
+        try:
+            async with self.http_client.stream(
+                "POST",
+                url,
+                params={"alt": "sse"},
+                headers=self._build_headers(),
+                json=payload,
+            ) as response:
+                response.raise_for_status()
+
+                async for event_data in iter_sse_data(response):
+                    if event_data == "[DONE]":
+                        break
+
+                    try:
+                        response_data = json.loads(event_data)
+
+                    except json.JSONDecodeError as exc:
+                        logger.warning(
+                            "Gemini streaming API returned invalid JSON",
+                            extra={
+                                "error_type": type(exc).__name__,
+                            },
+                        )
+
+                        raise ProviderAPIException(
+                            provider=self.provider_name,
+                            message="Gemini returned an invalid streaming event.",
+                            retryable=False,
+                        ) from exc
+
+                    try:
+                        candidates = response_data["candidates"]
+                        parts = candidates[0]["content"]["parts"]
+
+                        generated_text = "".join(
+                            part["text"] for part in parts if isinstance(part.get("text"), str)
+                        )
+
+                    except (KeyError, IndexError, TypeError, AttributeError) as exc:
+                        logger.warning(
+                            "Gemini streaming API returned an unexpected event structure",
+                            extra={
+                                "error_type": type(exc).__name__,
+                            },
+                        )
+
+                        raise ProviderAPIException(
+                            provider=self.provider_name,
+                            message="Gemini returned an unexpected streaming event.",
+                            retryable=False,
+                        ) from exc
+
+                    if not generated_text:
+                        continue
+
+                    yield ChatCompletionStreamChunk(
+                        content=generated_text,
+                        provider=self.provider_name,
+                        model=self.model,
+                    )
+
+        except httpx.HTTPStatusError as exc:
+            provider_status_code = exc.response.status_code
+
+            logger.warning(
+                "Gemini streaming API returned an HTTP error",
+                extra={
+                    "provider_status_code": provider_status_code,
+                },
+            )
+
+            raise ProviderAPIException(
+                provider=self.provider_name,
+                provider_status_code=provider_status_code,
+            ) from exc
+
+        except (httpx.TimeoutException, httpx.TransportError) as exc:
+            logger.warning(
+                "Gemini streaming connection failed",
+                extra={
+                    "error_type": type(exc).__name__,
+                },
+            )
+
+            raise ProviderAPIException(
+                provider=self.provider_name,
+                retryable=True,
+            ) from exc
+
+        except httpx.HTTPError as exc:
+            logger.warning(
+                "Gemini streaming HTTP request failed",
+                extra={
+                    "error_type": type(exc).__name__,
+                },
+            )
+
+            raise ProviderAPIException(
+                provider=self.provider_name,
+                retryable=False,
+            ) from exc

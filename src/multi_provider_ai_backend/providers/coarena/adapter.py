@@ -1,4 +1,6 @@
+import json
 import logging
+from collections.abc import AsyncIterator
 
 import httpx
 
@@ -10,7 +12,9 @@ from multi_provider_ai_backend.providers.base import BaseLLMProvider
 from multi_provider_ai_backend.providers.models import (
     ChatCompletionRequest,
     ChatCompletionResponse,
+    ChatCompletionStreamChunk,
 )
+from multi_provider_ai_backend.providers.sse import iter_sse_data
 
 logger = logging.getLogger(__name__)
 
@@ -36,10 +40,12 @@ class CoarenaProvider(BaseLLMProvider):
     def provider_name(self) -> str:
         return "coarena"
 
-    async def generate(
+    def _build_payload(
         self,
         request: ChatCompletionRequest,
-    ) -> ChatCompletionResponse:
+        *,
+        stream: bool = False,
+    ) -> dict[str, object]:
         for message in request.messages:
             if message.role not in {
                 "system",
@@ -60,6 +66,9 @@ class CoarenaProvider(BaseLLMProvider):
             ],
         }
 
+        if stream:
+            payload["stream"] = True
+
         if request.response_format == "json":
             payload["response_format"] = {
                 "type": "json_object",
@@ -71,13 +80,24 @@ class CoarenaProvider(BaseLLMProvider):
         if request.max_tokens is not None:
             payload["max_tokens"] = request.max_tokens
 
+        return payload
+
+    def _build_headers(self) -> dict[str, str]:
+        return {
+            "Authorization": f"Bearer {self.api_key}",
+            "Content-Type": "application/json",
+        }
+
+    async def generate(
+        self,
+        request: ChatCompletionRequest,
+    ) -> ChatCompletionResponse:
+        payload = self._build_payload(request)
+
         try:
             response = await self.http_client.post(
                 f"{self.base_url}/chat/completions",
-                headers={
-                    "Authorization": f"Bearer {self.api_key}",
-                    "Content-Type": "application/json",
-                },
+                headers=self._build_headers(),
                 json=payload,
             )
 
@@ -174,3 +194,119 @@ class CoarenaProvider(BaseLLMProvider):
             provider=self.provider_name,
             model=actual_model,
         )
+
+    async def stream(
+        self,
+        request: ChatCompletionRequest,
+    ) -> AsyncIterator[ChatCompletionStreamChunk]:
+        payload = self._build_payload(request, stream=True)
+
+        try:
+            async with self.http_client.stream(
+                "POST",
+                f"{self.base_url}/chat/completions",
+                headers=self._build_headers(),
+                json=payload,
+            ) as response:
+                response.raise_for_status()
+
+                async for event_data in iter_sse_data(response):
+                    if event_data == "[DONE]":
+                        break
+
+                    try:
+                        response_data = json.loads(event_data)
+
+                    except json.JSONDecodeError as exc:
+                        logger.warning(
+                            "Coarena streaming API returned invalid JSON",
+                            extra={
+                                "error_type": type(exc).__name__,
+                            },
+                        )
+
+                        raise ProviderAPIException(
+                            provider=self.provider_name,
+                            message="Coarena returned an invalid streaming event.",
+                            retryable=False,
+                        ) from exc
+
+                    try:
+                        choices = response_data.get("choices", [])
+
+                        if not choices:
+                            continue
+
+                        delta = choices[0].get("delta", {})
+                        generated_text = delta.get("content")
+
+                        if generated_text is None:
+                            continue
+
+                        if not isinstance(generated_text, str):
+                            raise ValueError("Coarena returned an invalid streaming content delta.")
+
+                    except (AttributeError, IndexError, TypeError, ValueError) as exc:
+                        logger.warning(
+                            "Coarena streaming API returned an unexpected event structure",
+                            extra={
+                                "error_type": type(exc).__name__,
+                            },
+                        )
+
+                        raise ProviderAPIException(
+                            provider=self.provider_name,
+                            message="Coarena returned an unexpected streaming event.",
+                            retryable=False,
+                        ) from exc
+
+                    if not generated_text:
+                        continue
+
+                    yield ChatCompletionStreamChunk(
+                        content=generated_text,
+                        provider=self.provider_name,
+                        model=self.model,
+                    )
+
+        except httpx.HTTPStatusError as exc:
+            provider_status_code = exc.response.status_code
+
+            logger.warning(
+                "Coarena streaming API returned an HTTP error",
+                extra={
+                    "provider_status_code": provider_status_code,
+                },
+            )
+
+            raise ProviderAPIException(
+                provider=self.provider_name,
+                provider_status_code=provider_status_code,
+                retry_after=exc.response.headers.get("Retry-After"),
+            ) from exc
+
+        except (httpx.TimeoutException, httpx.TransportError) as exc:
+            logger.warning(
+                "Coarena streaming connection failed",
+                extra={
+                    "error_type": type(exc).__name__,
+                },
+            )
+
+            raise ProviderAPIException(
+                provider=self.provider_name,
+                retryable=True,
+            ) from exc
+
+        except httpx.HTTPError as exc:
+            logger.warning(
+                "Coarena streaming HTTP request failed",
+                extra={
+                    "error_type": type(exc).__name__,
+                },
+            )
+
+            raise ProviderAPIException(
+                provider=self.provider_name,
+                retryable=False,
+            ) from exc
