@@ -1,6 +1,9 @@
 from abc import ABC, abstractmethod
 
-from multi_provider_ai_backend.providers.models import ChatCompletionRequest, ChatCompletionResponse
+from multi_provider_ai_backend.providers.models import (
+    ChatCompletionRequest,
+    ChatCompletionResponse,
+)
 
 
 class BaseLLMProvider(ABC):
@@ -12,6 +15,9 @@ class BaseLLMProvider(ABC):
     def provider_name(self) -> str:
         raise NotImplementedError
 
-    @staticmethod
-    async def generate(self, request: ChatCompletionRequest) -> ChatCompletionResponse:
+    @abstractmethod
+    async def generate(
+        self,
+        request: ChatCompletionRequest,
+    ) -> ChatCompletionResponse:
         raise NotImplementedError

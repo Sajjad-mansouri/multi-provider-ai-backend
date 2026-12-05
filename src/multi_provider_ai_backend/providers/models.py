@@ -1,4 +1,8 @@
+from typing import Literal
+
 from pydantic import BaseModel, ConfigDict, Field
+
+ProviderResponseFormat = Literal["text", "json"]
 
 
 class ChatMessage(BaseModel):
@@ -14,6 +18,7 @@ class ChatCompletionRequest(BaseModel):
     messages: tuple[ChatMessage, ...] = Field(min_length=1)
     temperature: float | None = Field(default=None, ge=0.0, le=2.0)
     max_tokens: int | None = Field(default=None, gt=0)
+    response_format: ProviderResponseFormat = "text"
 
 
 class ChatCompletionResponse(BaseModel):
