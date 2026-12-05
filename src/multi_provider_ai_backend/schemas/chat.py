@@ -1,6 +1,8 @@
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
+
+from multi_provider_ai_backend.schemas.response_format import ResponseFormat
 
 ChatRole = Literal[
     "system",
@@ -45,6 +47,9 @@ class ChatCompletionInput(BaseModel):
         default=None,
         gt=0,
     )
+    response_format: ResponseFormat = Field(
+        default_factory=ResponseFormat,
+    )
 
 
 class ChatCompletionOutput(BaseModel):
@@ -53,6 +58,6 @@ class ChatCompletionOutput(BaseModel):
         frozen=True,
     )
 
-    content: str
+    content: str | dict[str, Any]
     provider: ChatProvider
     model: str
