@@ -66,10 +66,6 @@ def test_unexpected_exception_returns_safe_response() -> None:
     with TestClient(app, raise_server_exceptions=False) as client:
         response = client.get("/test/internal-error")
 
-    print("STATUS:", response.status_code)
-    print("HEADERS:", dict(response.headers))
-    print("BODY:", repr(response.text))
-
     assert response.status_code == 500
 
     data = response.json()

@@ -2,6 +2,9 @@ from types import SimpleNamespace
 
 import pytest
 
+from multi_provider_ai_backend.core.exceptions import (
+    StructuredOutputParsingException,
+)
 from multi_provider_ai_backend.prompts.builder import PromptBuilder
 from multi_provider_ai_backend.providers.models import (
     ChatCompletionResponse,
@@ -130,6 +133,34 @@ async def test_chat_service_rejects_invalid_structured_json() -> None:
 
     from multi_provider_ai_backend.core.exceptions import (
         StructuredOutputParsingException,
+    )
+
+    with pytest.raises(StructuredOutputParsingException):
+        await service.complete(request)
+
+
+@pytest.mark.asyncio
+async def test_chat_service_rejects_json_array_response() -> None:
+    provider = FakeProvider(
+        content='[{"name": "John"}]',
+    )
+
+    service = ChatService(
+        provider_factory=FakeProviderFactory(provider),
+        prompt_builder=PromptBuilder(),
+        fallback_executor=ProviderFallbackExecutor(enabled=False),
+    )
+
+    request = ChatCompletionInput(
+        messages=(
+            {
+                "role": "user",
+                "content": "Extract the name.",
+            },
+        ),
+        response_format={
+            "type": "json",
+        },
     )
 
     with pytest.raises(StructuredOutputParsingException):
