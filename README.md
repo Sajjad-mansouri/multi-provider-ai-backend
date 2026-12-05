@@ -92,6 +92,26 @@ The project currently supports Gemini and Coarena through separate provider adap
 - Unit tests for prompt templates and builder
 - ChatService tests with prompt integration
 
+### Stage 6 — Provider Reliability & Resilience
+
+#### Provider Error Classification
+- Unified provider error classification
+- Provider HTTP status preservation
+- Retryable and non-retryable error identification
+- Network and timeout error classification
+- Gemini and Coarena adapter error handling
+
+#### Retry Policy & Mechanism
+- Configurable retry policy
+- Maximum retry attempts
+- Exponential backoff
+- Maximum retry delay
+- Retry-After header support
+- Async RetryExecutor
+- Retry integration with ChatService
+- Injectable sleep function for deterministic tests
+- Unit tests for retry policies and execution
+
 ## Project Structure
 
 ```text

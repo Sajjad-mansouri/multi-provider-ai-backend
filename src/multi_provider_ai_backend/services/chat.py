@@ -5,13 +5,20 @@ from multi_provider_ai_backend.providers.models import (
     ChatCompletionResponse,
     ChatMessage,
 )
+from multi_provider_ai_backend.resilience.retry import RetryExecutor
 from multi_provider_ai_backend.schemas.chat import ChatCompletionInput
 
 
 class ChatService:
-    def __init__(self, provider_factory: ProviderFactory, prompt_builder: PromptBuilder) -> None:
+    def __init__(
+        self,
+        provider_factory: ProviderFactory,
+        prompt_builder: PromptBuilder,
+        retry_excutor: RetryExecutor | None = None,
+    ) -> None:
         self.provider_factory = provider_factory
         self.prompt_builder = prompt_builder
+        self.retry_excutor = retry_excutor or RetryExecutor()
 
     async def complete(self, request: ChatCompletionInput) -> ChatCompletionResponse:
         provider = self.provider_factory.create(request.provider)
@@ -26,4 +33,4 @@ class ChatService:
             max_tokens=request.max_tokens,
         )
 
-        return await provider.generate(provider_request)
+        return await self.retry_excutor.execute(lambda: provider.generate(provider_request))

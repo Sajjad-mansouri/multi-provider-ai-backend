@@ -67,6 +67,7 @@ class ProviderAPIException(ApplicationException):
         message: str = "The AI provider request failed.",
         provider_status_code: int | None = None,
         retryable: bool | None = None,
+        retry_after: str | None = None,
     ) -> None:
         super().__init__(
             message=message,
@@ -80,6 +81,7 @@ class ProviderAPIException(ApplicationException):
 
         self.provider = provider
         self.provider_status_code = provider_status_code
+        self.retry_after = retry_after
 
         if retryable is None:
             retryable = (
