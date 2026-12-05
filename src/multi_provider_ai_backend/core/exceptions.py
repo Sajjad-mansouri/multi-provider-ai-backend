@@ -111,3 +111,24 @@ class ProviderAPIException(ApplicationException):
             )
 
         self.retryable = retryable
+
+
+class StructuredOutputParsingException(ApplicationException):
+    def __init__(self, message: str = "The AI provider returned invalid JSON.") -> None:
+        super().__init__(
+            message=message,
+            code="STRUCTURED_OUTPUT_INVALID_JSON",
+            status_code=502,
+        )
+
+
+class StructuredOutputValidationException(ApplicationException):
+    def __init__(
+        self,
+        message: str = "The AI provider returned data that does not match the expected schema.",
+    ) -> None:
+        super().__init__(
+            message=message,
+            code="STRUCTURED_OUTPUT_SCHEMA_MISMATCH",
+            status_code=502,
+        )
