@@ -228,6 +228,87 @@ The project currently supports Gemini and Coarena through separate provider adap
 - Ruff formatting checks
 - Full test suite verification
 
+### Stage 9 — Token Usage & Cost Tracking
+
+#### Provider-Independent Usage Models
+
+- Provider-independent `TokenUsage` model
+- Input, output, and total token counts
+- Optional cached input token count
+- Optional usage metadata in chat responses
+
+#### Provider Usage Extraction
+
+- Gemini usage metadata extraction
+- Coarena Chat Completions usage extraction
+- Cached input token extraction when available
+- Graceful handling of missing or malformed usage metadata
+- Provider adapters preserve valid generated content when usage metadata is unavailable
+
+#### Chat Service Integration
+
+- Token usage propagation through ChatService
+- Usage information in normal chat responses
+- Usage information in structured output responses
+- Optional estimated cost in API response schemas
+- Omission of unavailable usage and cost fields from JSON responses
+
+#### Model Pricing Configuration
+
+- Provider-specific model pricing configuration
+- Input token pricing
+- Output token pricing
+- Optional cached input token pricing
+- Environment-based pricing configuration
+- Decimal-based pricing values
+- No hardcoded model prices
+- Pricing registry keyed by provider and model
+- Pricing remains optional
+
+#### Cost Calculation
+
+- Provider-independent CostCalculator
+- Input and output token cost calculation
+- Cached input token cost calculation when pricing is configured
+- Decimal arithmetic for monetary calculations
+- Graceful handling of missing pricing information
+- Validation of usage data before cost calculation
+- Optional estimated cost in normal and structured chat responses
+
+#### Streaming Usage & Cost
+
+- Provider-independent streaming usage event
+- Gemini streaming usage extraction
+- Coarena streaming usage extraction
+- StreamingService usage event integration
+- Estimated cost calculation for streaming usage
+- Dedicated streaming usage output schema
+- SSE usage event delivery
+- Stream lifecycle preservation and cleanup
+
+#### Verification
+
+- Unit tests for usage models and extraction
+- Unit tests for pricing and cost calculation
+- ChatService integration tests
+- Streaming usage and cost tests
+- Dependency injection tests
+- API response integration tests
+- Full test suite verification
+- Ruff lint and formatting checks
+
+### Stage 10 — Observability & Monitoring
+
+Upcoming.
+
+### Stage 11 — Database & Repository Layer
+
+Upcoming.
+
+### Stage 12 — Production Readiness
+
+Upcoming.
+
 ## Project Structure
 
 ```text
@@ -278,10 +359,10 @@ multi-provider-ai-backend/
 - Stage 6 — Provider Reliability & Resilience: Completed
 - Stage 7 — Structured Outputs & Response Validation: Completed
 - Stage 8 — Streaming Responses: Completed
+- Stage 9 — Token Usage & Cost Tracking: Completed
 
 Upcoming stages:
 
-- Stage 9 — Token Usage & Cost Tracking
 - Stage 10 — Observability & Monitoring
 - Stage 11 — Database & Repository Layer
 - Stage 12 — Production Readiness
