@@ -84,3 +84,33 @@ def test_factory_raises_error_for_unregistered_provider() -> None:
 
     with pytest.raises(ValueError, match="is not registered"):
         factory.create()
+
+
+def test_factory_wraps_provider_when_metrics_are_configured() -> None:
+    from multi_provider_ai_backend.observability.metrics import MetricsCollector
+    from multi_provider_ai_backend.providers.metrics import MetricsLLMProvider
+
+    settings = Settings(
+        default_provider="gemini",
+        _env_file=None,
+    )
+
+    registry = ProviderRegistry()
+    registry.register(
+        "gemini",
+        lambda: FakeGeminiProvider(model="fake-gemini-model"),
+    )
+
+    metrics = MetricsCollector()
+
+    factory = ProviderFactory(
+        settings=settings,
+        registry=registry,
+        metrics=metrics,
+    )
+
+    provider = factory.create()
+
+    assert isinstance(provider, MetricsLLMProvider)
+    assert provider.provider_name == "gemini"
+    assert provider.model == "fake-gemini-model"

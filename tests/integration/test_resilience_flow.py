@@ -1,12 +1,18 @@
+from collections.abc import AsyncIterator
+
 import pytest
+from prometheus_client import generate_latest
 
 from multi_provider_ai_backend.core.config import Settings
 from multi_provider_ai_backend.core.exceptions import ProviderAPIException
+from multi_provider_ai_backend.observability.metrics import MetricsCollector
 from multi_provider_ai_backend.prompts.builder import PromptBuilder
 from multi_provider_ai_backend.providers.factory import ProviderFactory
 from multi_provider_ai_backend.providers.models import (
     ChatCompletionRequest,
     ChatCompletionResponse,
+    ChatCompletionStreamChunk,
+    ChatCompletionStreamEvent,
 )
 from multi_provider_ai_backend.providers.registry import ProviderRegistry
 from multi_provider_ai_backend.resilience.circuit_breaker import (
@@ -24,6 +30,7 @@ from multi_provider_ai_backend.resilience.retry import (
 )
 from multi_provider_ai_backend.schemas.chat import ChatCompletionInput
 from multi_provider_ai_backend.services.chat import ChatService
+from multi_provider_ai_backend.services.streaming import StreamingService
 
 
 class FakeProvider:
@@ -58,6 +65,24 @@ class FakeProvider:
         )
 
 
+class FakeStreamingProvider(FakeProvider):
+    async def stream(
+        self,
+        request: ChatCompletionRequest,
+    ) -> AsyncIterator[ChatCompletionStreamEvent]:
+        yield ChatCompletionStreamChunk(
+            content="Hello",
+            provider=self.provider_name,
+            model=self.model,
+        )
+
+        yield ChatCompletionStreamChunk(
+            content=" from streaming",
+            provider=self.provider_name,
+            model=self.model,
+        )
+
+
 async def no_sleep(delay: float) -> None:
     pass
 
@@ -67,6 +92,7 @@ def create_chat_service(
     fallback_provider: FakeProvider,
     retry_max_attempts: int = 2,
     circuit_failure_threshold: int = 5,
+    metrics: MetricsCollector | None = None,
 ) -> ChatService:
     settings = Settings(
         default_provider="gemini",
@@ -81,6 +107,7 @@ def create_chat_service(
     provider_factory = ProviderFactory(
         settings=settings,
         registry=provider_registry,
+        metrics=metrics,
     )
 
     circuit_breaker_registry = CircuitBreakerRegistry(
@@ -111,6 +138,30 @@ def create_chat_service(
     )
 
 
+def create_streaming_service(
+    provider: FakeStreamingProvider,
+    metrics: MetricsCollector,
+) -> StreamingService:
+    settings = Settings(
+        default_provider="gemini",
+        _env_file=None,
+    )
+
+    provider_registry = ProviderRegistry()
+    provider_registry.register("gemini", lambda: provider)
+
+    provider_factory = ProviderFactory(
+        settings=settings,
+        registry=provider_registry,
+        metrics=metrics,
+    )
+
+    return StreamingService(
+        provider_factory=provider_factory,
+        prompt_builder=PromptBuilder(),
+    )
+
+
 def create_chat_request(
     provider: str | None = None,
 ) -> ChatCompletionInput:
@@ -123,6 +174,10 @@ def create_chat_request(
             },
         ),
     )
+
+
+def get_metrics_output(metrics: MetricsCollector) -> str:
+    return generate_latest(metrics.registry).decode()
 
 
 @pytest.mark.asyncio
@@ -220,3 +275,163 @@ async def test_open_circuit_breaker_triggers_fallback_without_retrying_primary()
     assert second_result.provider == "coarena"
     assert primary_provider.attempts == 1
     assert fallback_provider.attempts == 2
+
+
+@pytest.mark.asyncio
+async def test_retry_and_fallback_record_provider_metrics() -> None:
+    metrics = MetricsCollector()
+
+    primary_provider = FakeProvider(
+        provider_name="gemini",
+        outcomes=[
+            ProviderAPIException(
+                provider="gemini",
+                retryable=True,
+            ),
+            ProviderAPIException(
+                provider="gemini",
+                retryable=True,
+            ),
+        ],
+    )
+
+    fallback_provider = FakeProvider(
+        provider_name="coarena",
+    )
+
+    service = create_chat_service(
+        primary_provider=primary_provider,
+        fallback_provider=fallback_provider,
+        retry_max_attempts=2,
+        metrics=metrics,
+    )
+
+    result = await service.complete(create_chat_request())
+
+    assert result.provider == "coarena"
+    assert primary_provider.attempts == 2
+    assert fallback_provider.attempts == 1
+
+    output = get_metrics_output(metrics)
+
+    assert (
+        'provider_requests_total{model="fake-gemini-model",provider="gemini",status="error"} 2.0'
+    ) in output
+
+    assert (
+        "provider_requests_total"
+        '{model="fake-coarena-model",provider="coarena",status="success"} 1.0'
+    ) in output
+
+    assert (
+        'provider_request_duration_seconds_count{model="fake-gemini-model",provider="gemini"} 2.0'
+    ) in output
+
+    assert (
+        'provider_request_duration_seconds_count{model="fake-coarena-model",provider="coarena"} 1.0'
+    ) in output
+
+
+@pytest.mark.asyncio
+async def test_explicit_provider_failure_records_metrics_without_fallback() -> None:
+    metrics = MetricsCollector()
+
+    primary_provider = FakeProvider(
+        provider_name="gemini",
+        outcomes=[
+            ProviderAPIException(
+                provider="gemini",
+                retryable=True,
+            ),
+            ProviderAPIException(
+                provider="gemini",
+                retryable=True,
+            ),
+        ],
+    )
+
+    fallback_provider = FakeProvider(
+        provider_name="coarena",
+    )
+
+    service = create_chat_service(
+        primary_provider=primary_provider,
+        fallback_provider=fallback_provider,
+        retry_max_attempts=2,
+        metrics=metrics,
+    )
+
+    with pytest.raises(ProviderAPIException):
+        await service.complete(
+            create_chat_request(provider="gemini"),
+        )
+
+    assert primary_provider.attempts == 2
+    assert fallback_provider.attempts == 0
+
+    output = get_metrics_output(metrics)
+
+    assert (
+        'provider_requests_total{model="fake-gemini-model",provider="gemini",status="error"} 2.0'
+    ) in output
+
+    assert (
+        "provider_requests_total"
+        '{model="fake-coarena-model",provider="coarena",status="success"} 0.0'
+    ) not in output
+
+
+@pytest.mark.asyncio
+async def test_streaming_completion_records_provider_metrics() -> None:
+    metrics = MetricsCollector()
+    provider = FakeStreamingProvider(provider_name="gemini")
+
+    service = create_streaming_service(
+        provider=provider,
+        metrics=metrics,
+    )
+
+    events = [event async for event in service.stream(create_chat_request())]
+
+    assert len(events) == 2
+    assert events[0].content == "Hello"
+    assert events[1].content == " from streaming"
+
+    output = get_metrics_output(metrics)
+
+    assert (
+        'provider_requests_total{model="fake-gemini-model",provider="gemini",status="success"} 1.0'
+    ) in output
+
+    assert (
+        'provider_request_duration_seconds_count{model="fake-gemini-model",provider="gemini"} 1.0'
+    ) in output
+
+
+@pytest.mark.asyncio
+async def test_early_stream_close_records_provider_error_metrics() -> None:
+    metrics = MetricsCollector()
+    provider = FakeStreamingProvider(provider_name="gemini")
+
+    service = create_streaming_service(
+        provider=provider,
+        metrics=metrics,
+    )
+
+    stream = service.stream(create_chat_request())
+
+    first_event = await anext(stream)
+
+    assert first_event.content == "Hello"
+
+    await stream.aclose()
+
+    output = get_metrics_output(metrics)
+
+    assert (
+        'provider_requests_total{model="fake-gemini-model",provider="gemini",status="error"} 1.0'
+    ) in output
+
+    assert (
+        'provider_request_duration_seconds_count{model="fake-gemini-model",provider="gemini"} 1.0'
+    ) in output

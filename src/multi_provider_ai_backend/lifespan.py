@@ -68,6 +68,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         provider_factory = ProviderFactory(
             settings=settings,
             registry=provider_registry,
+            metrics=getattr(app.state, "metrics", None),
         )
 
         circuit_breaker_policy = CircuitBreakerPolicy(
