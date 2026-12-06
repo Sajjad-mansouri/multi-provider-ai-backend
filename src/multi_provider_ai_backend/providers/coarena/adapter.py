@@ -14,6 +14,7 @@ from multi_provider_ai_backend.providers.models import (
     ChatCompletionRequest,
     ChatCompletionResponse,
     ChatCompletionStreamChunk,
+    ChatCompletionStreamUsage,
     TokenUsage,
 )
 from multi_provider_ai_backend.providers.sse import iter_sse_data
@@ -249,8 +250,10 @@ class CoarenaProvider(BaseLLMProvider):
     async def stream(
         self,
         request: ChatCompletionRequest,
-    ) -> AsyncIterator[ChatCompletionStreamChunk]:
+    ) -> AsyncIterator[ChatCompletionStreamChunk | ChatCompletionStreamUsage]:
         payload = self._build_payload(request, stream=True)
+
+        final_usage: TokenUsage | None = None
 
         try:
             async with self.http_client.stream(
@@ -281,6 +284,22 @@ class CoarenaProvider(BaseLLMProvider):
                             message="Coarena returned an invalid streaming event.",
                             retryable=False,
                         ) from exc
+
+                    if not isinstance(response_data, dict):
+                        logger.warning(
+                            "Coarena streaming API returned a non-object event",
+                        )
+
+                        raise ProviderAPIException(
+                            provider=self.provider_name,
+                            message="Coarena returned an unexpected streaming event.",
+                            retryable=False,
+                        )
+
+                    event_usage = self._extract_usage(response_data)
+
+                    if event_usage is not None:
+                        final_usage = event_usage
 
                     try:
                         choices = response_data.get("choices", [])
@@ -361,3 +380,10 @@ class CoarenaProvider(BaseLLMProvider):
                 provider=self.provider_name,
                 retryable=False,
             ) from exc
+
+        if final_usage is not None:
+            yield ChatCompletionStreamUsage(
+                provider=self.provider_name,
+                model=self.model,
+                usage=final_usage,
+            )

@@ -45,3 +45,14 @@ class ChatCompletionStreamChunk(BaseModel):
     content: str
     provider: str = Field(min_length=1)
     model: str = Field(min_length=1)
+
+
+class ChatCompletionStreamUsage(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    provider: str = Field(min_length=1)
+    model: str = Field(min_length=1)
+    usage: TokenUsage
+
+
+ChatCompletionStreamEvent = ChatCompletionStreamChunk | ChatCompletionStreamUsage

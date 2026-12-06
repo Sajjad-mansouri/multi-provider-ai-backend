@@ -5,7 +5,7 @@ from multi_provider_ai_backend.prompts.builder import PromptBuilder
 from multi_provider_ai_backend.providers.factory import ProviderFactory
 from multi_provider_ai_backend.providers.models import (
     ChatCompletionRequest,
-    ChatCompletionStreamChunk,
+    ChatCompletionStreamEvent,
     ChatMessage,
 )
 from multi_provider_ai_backend.schemas.chat import ChatCompletionInput
@@ -23,7 +23,7 @@ class StreamingService:
     async def stream(
         self,
         request: ChatCompletionInput,
-    ) -> AsyncIterator[ChatCompletionStreamChunk]:
+    ) -> AsyncIterator[ChatCompletionStreamEvent]:
         provider_name = request.provider or self.provider_factory.settings.default_provider
 
         messages = tuple(
@@ -48,5 +48,5 @@ class StreamingService:
         provider = self.provider_factory.create(provider_name)
 
         async with aclosing(provider.stream(provider_request)) as provider_stream:
-            async for chunk in provider_stream:
-                yield chunk
+            async for event in provider_stream:
+                yield event

@@ -15,6 +15,7 @@ class FakeChatService:
                 "content": "Hello from the fake chat service",
                 "provider": "coarena",
                 "model": "gpt-6-luna",
+                "usage": None,
             },
         )()
 
@@ -31,6 +32,7 @@ class FakeStructuredChatService:
                 },
                 "provider": "coarena",
                 "model": "gpt-6-luna",
+                "usage": None,
             },
         )()
 

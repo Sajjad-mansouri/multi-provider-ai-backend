@@ -6,7 +6,11 @@ import pytest
 from multi_provider_ai_backend.core.exceptions import ProviderAPIException
 from multi_provider_ai_backend.providers.coarena.adapter import CoarenaProvider
 from multi_provider_ai_backend.providers.gemini.adapter import GeminiProvider
-from multi_provider_ai_backend.providers.models import ChatCompletionRequest
+from multi_provider_ai_backend.providers.models import (
+    ChatCompletionRequest,
+    ChatCompletionStreamChunk,
+    ChatCompletionStreamUsage,
+)
 from multi_provider_ai_backend.providers.sse import iter_sse_data
 
 
@@ -76,11 +80,54 @@ async def test_gemini_stream_returns_text_chunks() -> None:
             http_client=client,
         )
 
-        chunks = [chunk async for chunk in provider.stream(create_request())]
+        events = [event async for event in provider.stream(create_request())]
 
-    assert [chunk.content for chunk in chunks] == ["Hello", " world"]
-    assert all(chunk.provider == "gemini" for chunk in chunks)
-    assert all(chunk.model == "gemini-test-model" for chunk in chunks)
+    assert [event.content for event in events] == ["Hello", " world"]
+    assert all(isinstance(event, ChatCompletionStreamChunk) for event in events)
+    assert all(event.provider == "gemini" for event in events)
+    assert all(event.model == "gemini-test-model" for event in events)
+
+
+@pytest.mark.asyncio
+async def test_gemini_stream_extracts_usage_event() -> None:
+    async def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            headers={"content-type": "text/event-stream"},
+            content=(
+                b'data: {"candidates":[{"content":{"parts":[{"text":"Hello"}]}}]}\n\n'
+                b'data: {"usageMetadata":{"promptTokenCount":10,'
+                b'"candidatesTokenCount":5,"thoughtsTokenCount":2,'
+                b'"totalTokenCount":17,"cachedContentTokenCount":3}}\n\n'
+                b"data: [DONE]\n\n"
+            ),
+        )
+
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(handler),
+    ) as client:
+        provider = GeminiProvider(
+            api_key="test-api-key",
+            model="gemini-test-model",
+            http_client=client,
+        )
+
+        events = [event async for event in provider.stream(create_request())]
+
+    assert len(events) == 2
+
+    chunk, usage_event = events
+
+    assert isinstance(chunk, ChatCompletionStreamChunk)
+    assert chunk.content == "Hello"
+
+    assert isinstance(usage_event, ChatCompletionStreamUsage)
+    assert usage_event.provider == "gemini"
+    assert usage_event.model == "gemini-test-model"
+    assert usage_event.usage.input_tokens == 10
+    assert usage_event.usage.output_tokens == 7
+    assert usage_event.usage.total_tokens == 17
+    assert usage_event.usage.cached_input_tokens == 3
 
 
 @pytest.mark.asyncio
@@ -114,11 +161,105 @@ async def test_coarena_stream_returns_text_chunks() -> None:
             http_client=client,
         )
 
-        chunks = [chunk async for chunk in provider.stream(create_request())]
+        events = [event async for event in provider.stream(create_request())]
 
-    assert [chunk.content for chunk in chunks] == ["Hello", " world"]
-    assert all(chunk.provider == "coarena" for chunk in chunks)
-    assert all(chunk.model == "coarena-test-model" for chunk in chunks)
+    assert [event.content for event in events] == ["Hello", " world"]
+    assert all(isinstance(event, ChatCompletionStreamChunk) for event in events)
+    assert all(event.provider == "coarena" for event in events)
+    assert all(event.model == "coarena-test-model" for event in events)
+
+
+@pytest.mark.asyncio
+async def test_coarena_stream_extracts_usage_event() -> None:
+    async def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            headers={"content-type": "text/event-stream"},
+            content=(
+                b'data: {"choices":[{"delta":{"content":"Hello"}}]}\n\n'
+                b'data: {"choices":[],"usage":{"prompt_tokens":10,'
+                b'"completion_tokens":5,"total_tokens":15,'
+                b'"prompt_tokens_details":{"cached_tokens":2}}}\n\n'
+                b"data: [DONE]\n\n"
+            ),
+        )
+
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(handler),
+    ) as client:
+        provider = CoarenaProvider(
+            api_key="test-api-key",
+            model="coarena-test-model",
+            http_client=client,
+        )
+
+        events = [event async for event in provider.stream(create_request())]
+
+    assert len(events) == 2
+
+    chunk, usage_event = events
+
+    assert isinstance(chunk, ChatCompletionStreamChunk)
+    assert chunk.content == "Hello"
+
+    assert isinstance(usage_event, ChatCompletionStreamUsage)
+    assert usage_event.provider == "coarena"
+    assert usage_event.model == "coarena-test-model"
+    assert usage_event.usage.input_tokens == 10
+    assert usage_event.usage.output_tokens == 5
+    assert usage_event.usage.total_tokens == 15
+    assert usage_event.usage.cached_input_tokens == 2
+
+
+@pytest.mark.asyncio
+async def test_gemini_stream_does_not_emit_usage_when_unavailable() -> None:
+    async def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            headers={"content-type": "text/event-stream"},
+            content=(
+                b'data: {"candidates":[{"content":{"parts":[{"text":"Hello"}]}}]}\n\n'
+                b"data: [DONE]\n\n"
+            ),
+        )
+
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(handler),
+    ) as client:
+        provider = GeminiProvider(
+            api_key="test-api-key",
+            model="gemini-test-model",
+            http_client=client,
+        )
+
+        events = [event async for event in provider.stream(create_request())]
+
+    assert len(events) == 1
+    assert isinstance(events[0], ChatCompletionStreamChunk)
+
+
+@pytest.mark.asyncio
+async def test_coarena_stream_does_not_emit_usage_when_unavailable() -> None:
+    async def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            headers={"content-type": "text/event-stream"},
+            content=(b'data: {"choices":[{"delta":{"content":"Hello"}}]}\n\ndata: [DONE]\n\n'),
+        )
+
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(handler),
+    ) as client:
+        provider = CoarenaProvider(
+            api_key="test-api-key",
+            model="coarena-test-model",
+            http_client=client,
+        )
+
+        events = [event async for event in provider.stream(create_request())]
+
+    assert len(events) == 1
+    assert isinstance(events[0], ChatCompletionStreamChunk)
 
 
 @pytest.mark.asyncio

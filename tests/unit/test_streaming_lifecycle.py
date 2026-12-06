@@ -7,6 +7,9 @@ from multi_provider_ai_backend.api.routes.chat import _stream_chat_events
 from multi_provider_ai_backend.providers.models import (
     ChatCompletionRequest,
     ChatCompletionStreamChunk,
+    ChatCompletionStreamEvent,
+    ChatCompletionStreamUsage,
+    TokenUsage,
 )
 from multi_provider_ai_backend.schemas.chat import ChatCompletionInput
 from multi_provider_ai_backend.services.streaming import StreamingService
@@ -19,7 +22,7 @@ class LifecycleProvider:
     async def stream(
         self,
         request: ChatCompletionRequest,
-    ) -> AsyncIterator[ChatCompletionStreamChunk]:
+    ) -> AsyncIterator[ChatCompletionStreamEvent]:
         try:
             yield ChatCompletionStreamChunk(
                 content="First chunk",
@@ -89,7 +92,7 @@ class LifecycleStreamingService:
     async def stream(
         self,
         request: ChatCompletionInput,
-    ) -> AsyncIterator[ChatCompletionStreamChunk]:
+    ) -> AsyncIterator[ChatCompletionStreamEvent]:
         try:
             yield ChatCompletionStreamChunk(
                 content="First chunk",
@@ -132,3 +135,55 @@ async def test_closing_sse_generator_closes_service_stream() -> None:
     await event_stream.aclose()
 
     assert streaming_service.stream_closed is True
+
+
+class UsageStreamingService:
+    async def stream(
+        self,
+        request: ChatCompletionInput,
+    ) -> AsyncIterator[ChatCompletionStreamEvent]:
+        yield ChatCompletionStreamChunk(
+            content="Hello",
+            provider="gemini",
+            model="gemini-test",
+        )
+
+        yield ChatCompletionStreamUsage(
+            provider="gemini",
+            model="gemini-test",
+            usage=TokenUsage(
+                input_tokens=10,
+                output_tokens=5,
+                total_tokens=15,
+            ),
+        )
+
+
+@pytest.mark.asyncio
+async def test_sse_stream_emits_usage_event() -> None:
+    streaming_service = UsageStreamingService()
+
+    request = ChatCompletionInput(
+        messages=(
+            {
+                "role": "user",
+                "content": "Hello",
+            },
+        ),
+    )
+
+    events = [
+        event
+        async for event in _stream_chat_events(
+            streaming_service=streaming_service,
+            request=request,
+        )
+    ]
+
+    assert len(events) == 3
+    assert events[0].startswith("event: chunk\n")
+    assert events[1].startswith("event: usage\n")
+    assert '"input_tokens":10' in events[1]
+    assert '"output_tokens":5' in events[1]
+    assert '"total_tokens":15' in events[1]
+    assert events[2].startswith("event: done\n")

@@ -14,6 +14,7 @@ from multi_provider_ai_backend.providers.models import (
     ChatCompletionRequest,
     ChatCompletionResponse,
     ChatCompletionStreamChunk,
+    ChatCompletionStreamUsage,
     TokenUsage,
 )
 from multi_provider_ai_backend.providers.sse import iter_sse_data
@@ -263,9 +264,11 @@ class GeminiProvider(BaseLLMProvider):
     async def stream(
         self,
         request: ChatCompletionRequest,
-    ) -> AsyncIterator[ChatCompletionStreamChunk]:
+    ) -> AsyncIterator[ChatCompletionStreamChunk | ChatCompletionStreamUsage]:
         payload = self._build_payload(request)
         url = f"{self.base_url}/models/{self.model}:streamGenerateContent"
+
+        final_usage: TokenUsage | None = None
 
         try:
             async with self.http_client.stream(
@@ -298,8 +301,39 @@ class GeminiProvider(BaseLLMProvider):
                             retryable=False,
                         ) from exc
 
+                    if not isinstance(response_data, dict):
+                        logger.warning(
+                            "Gemini streaming API returned a non-object event",
+                        )
+
+                        raise ProviderAPIException(
+                            provider=self.provider_name,
+                            message="Gemini returned an unexpected streaming event.",
+                            retryable=False,
+                        )
+
+                    event_usage = self._extract_usage(response_data)
+
+                    if event_usage is not None:
+                        final_usage = event_usage
+
+                    candidates = response_data.get("candidates", [])
+
+                    if not candidates:
+                        if event_usage is not None:
+                            continue
+
+                        logger.warning(
+                            "Gemini streaming API returned an event without candidates",
+                        )
+
+                        raise ProviderAPIException(
+                            provider=self.provider_name,
+                            message="Gemini returned an unexpected streaming event.",
+                            retryable=False,
+                        )
+
                     try:
-                        candidates = response_data["candidates"]
                         parts = candidates[0]["content"]["parts"]
 
                         generated_text = "".join(
@@ -369,3 +403,10 @@ class GeminiProvider(BaseLLMProvider):
                 provider=self.provider_name,
                 retryable=False,
             ) from exc
+
+        if final_usage is not None:
+            yield ChatCompletionStreamUsage(
+                provider=self.provider_name,
+                model=self.model,
+                usage=final_usage,
+            )

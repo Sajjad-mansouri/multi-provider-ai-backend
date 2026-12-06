@@ -6,7 +6,10 @@ import pytest
 from multi_provider_ai_backend.providers.models import (
     ChatCompletionRequest,
     ChatCompletionStreamChunk,
+    ChatCompletionStreamEvent,
+    ChatCompletionStreamUsage,
     ChatMessage,
+    TokenUsage,
 )
 from multi_provider_ai_backend.schemas.chat import ChatCompletionInput
 from multi_provider_ai_backend.services.streaming import StreamingService
@@ -15,19 +18,19 @@ from multi_provider_ai_backend.services.streaming import StreamingService
 class FakeProvider:
     def __init__(
         self,
-        chunks: list[ChatCompletionStreamChunk],
+        events: list[ChatCompletionStreamEvent],
     ) -> None:
-        self.chunks = chunks
+        self.events = events
         self.received_request: ChatCompletionRequest | None = None
 
     async def stream(
         self,
         request: ChatCompletionRequest,
-    ) -> AsyncIterator[ChatCompletionStreamChunk]:
+    ) -> AsyncIterator[ChatCompletionStreamEvent]:
         self.received_request = request
 
-        for chunk in self.chunks:
-            yield chunk
+        for event in self.events:
+            yield event
 
 
 class FakeProviderFactory:
@@ -80,7 +83,7 @@ def stream_chunks() -> list[ChatCompletionStreamChunk]:
 def streaming_dependencies(
     stream_chunks: list[ChatCompletionStreamChunk],
 ) -> tuple[FakeProviderFactory, FakePromptBuilder, FakeProvider]:
-    provider = FakeProvider(chunks=stream_chunks)
+    provider = FakeProvider(events=stream_chunks)
 
     provider_factory = FakeProviderFactory(
         providers={
@@ -144,7 +147,7 @@ async def test_stream_uses_default_provider(
 async def test_stream_uses_explicit_provider(
     stream_chunks: list[ChatCompletionStreamChunk],
 ) -> None:
-    provider = FakeProvider(chunks=stream_chunks)
+    provider = FakeProvider(events=stream_chunks)
 
     provider_factory = FakeProviderFactory(
         providers={
@@ -275,7 +278,7 @@ async def test_stream_propagates_provider_exception(
 
     async def failing_stream(
         request: ChatCompletionRequest,
-    ) -> AsyncIterator[ChatCompletionStreamChunk]:
+    ) -> AsyncIterator[ChatCompletionStreamEvent]:
         provider.received_request = request
 
         yield ChatCompletionStreamChunk(
@@ -302,7 +305,7 @@ async def test_stream_propagates_provider_exception(
         ),
     )
 
-    received_chunks: list[ChatCompletionStreamChunk] = []
+    received_chunks: list[ChatCompletionStreamEvent] = []
 
     with pytest.raises(
         RuntimeError,
@@ -313,3 +316,42 @@ async def test_stream_propagates_provider_exception(
 
     assert len(received_chunks) == 1
     assert received_chunks[0].content == "Partial response"
+
+
+@pytest.mark.asyncio
+async def test_stream_forwards_usage_event() -> None:
+    usage_event = ChatCompletionStreamUsage(
+        provider="gemini",
+        model="gemini-test",
+        usage=TokenUsage(
+            input_tokens=10,
+            output_tokens=5,
+            total_tokens=15,
+        ),
+    )
+
+    provider = FakeProvider(events=[usage_event])
+
+    provider_factory = FakeProviderFactory(
+        providers={
+            "gemini": provider,
+        },
+    )
+
+    service = StreamingService(
+        provider_factory=provider_factory,
+        prompt_builder=FakePromptBuilder(),
+    )
+
+    request = ChatCompletionInput(
+        messages=(
+            {
+                "role": "user",
+                "content": "Hello",
+            },
+        ),
+    )
+
+    events = [event async for event in service.stream(request)]
+
+    assert events == [usage_event]

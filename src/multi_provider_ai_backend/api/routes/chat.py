@@ -8,6 +8,7 @@ from fastapi.responses import StreamingResponse
 from multi_provider_ai_backend.core.exceptions import ApplicationException
 from multi_provider_ai_backend.dependencies.chat import ChatServiceDep
 from multi_provider_ai_backend.dependencies.streaming import StreamingServiceDep
+from multi_provider_ai_backend.providers.models import ChatCompletionStreamUsage
 from multi_provider_ai_backend.schemas.chat import (
     ChatCompletionInput,
     ChatCompletionOutput,
@@ -36,11 +37,17 @@ async def _stream_chat_events(
     stream = streaming_service.stream(request)
 
     try:
-        async for chunk in stream:
-            yield _format_sse_event(
-                event="chunk",
-                data=chunk.model_dump(mode="json"),
-            )
+        async for event in stream:
+            if isinstance(event, ChatCompletionStreamUsage):
+                yield _format_sse_event(
+                    event="usage",
+                    data=event.model_dump(mode="json"),
+                )
+            else:
+                yield _format_sse_event(
+                    event="chunk",
+                    data=event.model_dump(mode="json"),
+                )
 
         yield _format_sse_event(
             event="done",
@@ -84,6 +91,7 @@ async def create_chat_completion(
         content=result.content,
         provider=result.provider,
         model=result.model,
+        usage=result.usage,
     )
 
 
