@@ -1,3 +1,5 @@
+from opentelemetry.trace import Status, StatusCode, Tracer
+
 from multi_provider_ai_backend.prompts.builder import PromptBuilder
 from multi_provider_ai_backend.providers.factory import ProviderFactory
 from multi_provider_ai_backend.providers.models import (
@@ -33,6 +35,7 @@ class ChatService:
         fallback_executor: ProviderFallbackExecutor | None = None,
         json_output_parser: JSONOutputParser | None = None,
         cost_calculator: CostCalculator | None = None,
+        tracer: Tracer | None = None,
     ) -> None:
         self.provider_factory = provider_factory
         self.prompt_builder = prompt_builder
@@ -41,8 +44,48 @@ class ChatService:
         self.fallback_executor = fallback_executor or ProviderFallbackExecutor(enabled=False)
         self.json_output_parser = json_output_parser or JSONOutputParser()
         self.cost_calculator = cost_calculator
+        self.tracer = tracer
 
     async def complete(
+        self,
+        request: ChatCompletionInput,
+    ) -> ChatCompletionOutput | StructuredChatCompletionOutput:
+        if self.tracer is None:
+            return await self._complete(request)
+
+        with self.tracer.start_as_current_span("chat.complete") as span:
+            span.set_attribute(
+                "app.llm.requested_provider",
+                request.provider or self.provider_factory.settings.default_provider,
+            )
+            span.set_attribute(
+                "app.llm.response_format",
+                request.response_format.type,
+            )
+            span.set_attribute(
+                "app.llm.message_count",
+                len(request.messages),
+            )
+
+            try:
+                result = await self._complete(request)
+
+            except Exception as exc:
+                span.record_exception(exc)
+                span.set_status(
+                    Status(
+                        status_code=StatusCode.ERROR,
+                        description=str(exc),
+                    )
+                )
+                raise
+
+            span.set_attribute("app.llm.provider", result.provider)
+            span.set_attribute("app.llm.model", result.model)
+
+            return result
+
+    async def _complete(
         self,
         request: ChatCompletionInput,
     ) -> ChatCompletionOutput | StructuredChatCompletionOutput:

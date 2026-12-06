@@ -1,6 +1,12 @@
 from collections.abc import AsyncIterator
 
 import pytest
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import (
+    InMemorySpanExporter,
+)
+from opentelemetry.trace import Tracer
 from prometheus_client import generate_latest
 
 from multi_provider_ai_backend.core.config import Settings
@@ -93,6 +99,7 @@ def create_chat_service(
     retry_max_attempts: int = 2,
     circuit_failure_threshold: int = 5,
     metrics: MetricsCollector | None = None,
+    tracer: Tracer | None = None,
 ) -> ChatService:
     settings = Settings(
         default_provider="gemini",
@@ -108,6 +115,7 @@ def create_chat_service(
         settings=settings,
         registry=provider_registry,
         metrics=metrics,
+        tracer=tracer,
     )
 
     circuit_breaker_registry = CircuitBreakerRegistry(
@@ -135,6 +143,7 @@ def create_chat_service(
         fallback_executor=ProviderFallbackExecutor(
             enabled=settings.provider_fallback_enabled,
         ),
+        tracer=tracer,
     )
 
 
@@ -435,3 +444,79 @@ async def test_early_stream_close_records_provider_error_metrics() -> None:
     assert (
         'provider_request_duration_seconds_count{model="fake-gemini-model",provider="gemini"} 1.0'
     ) in output
+
+
+@pytest.mark.asyncio
+async def test_trace_context_propagates_through_retry_and_fallback() -> None:
+    exporter = InMemorySpanExporter()
+    tracer_provider = TracerProvider()
+
+    tracer_provider.add_span_processor(
+        SimpleSpanProcessor(exporter),
+    )
+
+    tracer = tracer_provider.get_tracer(
+        "multi_provider_ai_backend.tests.resilience",
+    )
+
+    primary_provider = FakeProvider(
+        provider_name="gemini",
+        outcomes=[
+            ProviderAPIException(
+                provider="gemini",
+                retryable=True,
+            ),
+            ProviderAPIException(
+                provider="gemini",
+                retryable=True,
+            ),
+        ],
+    )
+
+    fallback_provider = FakeProvider(
+        provider_name="coarena",
+    )
+
+    service = create_chat_service(
+        primary_provider=primary_provider,
+        fallback_provider=fallback_provider,
+        retry_max_attempts=2,
+        tracer=tracer,
+    )
+
+    try:
+        result = await service.complete(create_chat_request())
+
+        assert result.provider == "coarena"
+        assert primary_provider.attempts == 2
+        assert fallback_provider.attempts == 1
+
+        spans = exporter.get_finished_spans()
+
+        chat_spans = [span for span in spans if span.name == "chat.complete"]
+
+        provider_spans = [span for span in spans if span.name == "provider.generate"]
+
+        assert len(chat_spans) == 1
+        assert len(provider_spans) == 3
+
+        chat_span = chat_spans[0]
+
+        assert chat_span.parent is None
+
+        assert all(span.context.trace_id == chat_span.context.trace_id for span in provider_spans)
+
+        assert all(
+            span.parent is not None and span.parent.span_id == chat_span.context.span_id
+            for span in provider_spans
+        )
+
+        provider_names = [span.attributes["app.llm.provider"] for span in provider_spans]
+
+        assert provider_names.count("gemini") == 2
+        assert provider_names.count("coarena") == 1
+
+        assert len({span.context.span_id for span in spans}) == 4
+
+    finally:
+        tracer_provider.shutdown()

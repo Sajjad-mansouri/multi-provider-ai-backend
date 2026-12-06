@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from fastapi import Depends
+from fastapi import Depends, Request
 
 from multi_provider_ai_backend.dependencies.container import (
     CircuitBreakerRegistryDep,
@@ -15,10 +15,17 @@ from multi_provider_ai_backend.services.chat import ChatService
 
 
 def get_chat_service(
+    request: Request,
     provider_factory: ProviderFactoryDep,
     circuit_breaker_registry: CircuitBreakerRegistryDep,
     cost_calculator: CostCalculatorDep,
 ) -> ChatService:
+    tracing_manager = request.app.state.tracing
+
+    tracer = tracing_manager.get_tracer(
+        "multi_provider_ai_backend.services.chat",
+    )
+
     return ChatService(
         provider_factory=provider_factory,
         prompt_builder=PromptBuilder(),
@@ -27,6 +34,7 @@ def get_chat_service(
             enabled=provider_factory.settings.provider_fallback_enabled,
         ),
         cost_calculator=cost_calculator,
+        tracer=tracer,
     )
 
 

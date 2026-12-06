@@ -18,6 +18,10 @@ class Settings(BaseSettings):
 
     app_name: str = Field(default="Multi-Provider AI Backend", min_length=1)
     app_version: str = Field(default="0.1.0", min_length=1)
+    tracing_service_name: str = Field(
+        default="multi-provider-ai-backend",
+        min_length=1,
+    )
     environment: Literal[
         "development",
         "testing",

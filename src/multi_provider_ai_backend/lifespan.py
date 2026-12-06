@@ -65,10 +65,20 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             ),
         )
 
+        tracing_manager = getattr(app.state, "tracing", None)
+        tracer = (
+            tracing_manager.get_tracer(
+                "multi_provider_ai_backend.providers",
+            )
+            if tracing_manager is not None
+            else None
+        )
+
         provider_factory = ProviderFactory(
             settings=settings,
             registry=provider_registry,
             metrics=getattr(app.state, "metrics", None),
+            tracer=tracer,
         )
 
         circuit_breaker_policy = CircuitBreakerPolicy(
@@ -99,6 +109,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     finally:
         if hasattr(app.state, "container"):
             del app.state.container
+
+        tracing = getattr(app.state, "tracing", None)
+
+        if tracing is not None:
+            tracing.force_flush()
+            tracing.shutdown()
 
         await http_client.aclose()
 
