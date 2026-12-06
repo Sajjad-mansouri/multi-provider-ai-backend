@@ -1,5 +1,7 @@
 from collections.abc import AsyncIterator
+from decimal import Decimal
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
@@ -11,7 +13,10 @@ from multi_provider_ai_backend.providers.models import (
     ChatMessage,
     TokenUsage,
 )
-from multi_provider_ai_backend.schemas.chat import ChatCompletionInput
+from multi_provider_ai_backend.schemas.chat import (
+    ChatCompletionInput,
+    ChatCompletionStreamUsageOutput,
+)
 from multi_provider_ai_backend.services.streaming import StreamingService
 
 
@@ -59,7 +64,6 @@ class FakePromptBuilder:
         messages: tuple[ChatMessage, ...],
     ) -> tuple[ChatMessage, ...]:
         self.received_messages = messages
-
         return messages
 
 
@@ -122,9 +126,9 @@ async def test_stream_uses_default_provider(
         ),
     )
 
-    received_chunks = [chunk async for chunk in service.stream(request)]
+    received_events = [event async for event in service.stream(request)]
 
-    assert received_chunks == stream_chunks
+    assert received_events == stream_chunks
     assert provider_factory.created_providers == ["gemini"]
 
     assert provider.received_request is not None
@@ -173,9 +177,9 @@ async def test_stream_uses_explicit_provider(
         provider="coarena",
     )
 
-    received_chunks = [chunk async for chunk in service.stream(request)]
+    received_events = [event async for event in service.stream(request)]
 
-    assert received_chunks == stream_chunks
+    assert received_events == stream_chunks
     assert provider_factory.created_providers == ["coarena"]
 
 
@@ -209,9 +213,9 @@ async def test_stream_forwards_request_configuration(
         max_tokens=500,
     )
 
-    received_chunks = [chunk async for chunk in service.stream(request)]
+    received_events = [event async for event in service.stream(request)]
 
-    assert received_chunks
+    assert received_events
 
     assert provider.received_request is not None
     assert provider.received_request.temperature == 0.7
@@ -259,9 +263,9 @@ async def test_stream_is_lazy_until_iteration(
     assert provider_factory.created_providers == []
     assert prompt_builder.received_messages is None
 
-    received_chunks = [chunk async for chunk in stream]
+    received_events = [event async for event in stream]
 
-    assert received_chunks
+    assert received_events
     assert provider_factory.created_providers == ["gemini"]
     assert prompt_builder.received_messages is not None
 
@@ -305,29 +309,32 @@ async def test_stream_propagates_provider_exception(
         ),
     )
 
-    received_chunks: list[ChatCompletionStreamEvent] = []
+    received_events: list[ChatCompletionStreamChunk | ChatCompletionStreamUsageOutput] = []
 
     with pytest.raises(
         RuntimeError,
         match="Provider streaming failed.",
     ):
-        async for chunk in service.stream(request):
-            received_chunks.append(chunk)
+        async for event in service.stream(request):
+            received_events.append(event)
 
-    assert len(received_chunks) == 1
-    assert received_chunks[0].content == "Partial response"
+    assert len(received_events) == 1
+    assert isinstance(received_events[0], ChatCompletionStreamChunk)
+    assert received_events[0].content == "Partial response"
 
 
 @pytest.mark.asyncio
-async def test_stream_forwards_usage_event() -> None:
+async def test_stream_calculates_cost_for_usage_event() -> None:
+    usage = TokenUsage(
+        input_tokens=10,
+        output_tokens=5,
+        total_tokens=15,
+    )
+
     usage_event = ChatCompletionStreamUsage(
         provider="gemini",
         model="gemini-test",
-        usage=TokenUsage(
-            input_tokens=10,
-            output_tokens=5,
-            total_tokens=15,
-        ),
+        usage=usage,
     )
 
     provider = FakeProvider(events=[usage_event])
@@ -338,9 +345,13 @@ async def test_stream_forwards_usage_event() -> None:
         },
     )
 
+    cost_calculator = Mock()
+    cost_calculator.calculate.return_value = Decimal("0.0003")
+
     service = StreamingService(
         provider_factory=provider_factory,
         prompt_builder=FakePromptBuilder(),
+        cost_calculator=cost_calculator,
     )
 
     request = ChatCompletionInput(
@@ -354,4 +365,63 @@ async def test_stream_forwards_usage_event() -> None:
 
     events = [event async for event in service.stream(request)]
 
-    assert events == [usage_event]
+    assert len(events) == 1
+    assert isinstance(events[0], ChatCompletionStreamUsageOutput)
+    assert events[0].provider == "gemini"
+    assert events[0].model == "gemini-test"
+    assert events[0].usage == usage
+    assert events[0].estimated_cost == Decimal("0.0003")
+
+    cost_calculator.calculate.assert_called_once_with(
+        provider="gemini",
+        model="gemini-test",
+        usage=usage,
+    )
+
+
+@pytest.mark.asyncio
+async def test_stream_allows_missing_pricing() -> None:
+    usage = TokenUsage(
+        input_tokens=10,
+        output_tokens=5,
+        total_tokens=15,
+    )
+
+    usage_event = ChatCompletionStreamUsage(
+        provider="gemini",
+        model="gemini-test",
+        usage=usage,
+    )
+
+    provider = FakeProvider(events=[usage_event])
+
+    provider_factory = FakeProviderFactory(
+        providers={
+            "gemini": provider,
+        },
+    )
+
+    cost_calculator = Mock()
+    cost_calculator.calculate.return_value = None
+
+    service = StreamingService(
+        provider_factory=provider_factory,
+        prompt_builder=FakePromptBuilder(),
+        cost_calculator=cost_calculator,
+    )
+
+    request = ChatCompletionInput(
+        messages=(
+            {
+                "role": "user",
+                "content": "Hello",
+            },
+        ),
+    )
+
+    events = [event async for event in service.stream(request)]
+
+    assert len(events) == 1
+    assert isinstance(events[0], ChatCompletionStreamUsageOutput)
+    assert events[0].usage == usage
+    assert events[0].estimated_cost is None

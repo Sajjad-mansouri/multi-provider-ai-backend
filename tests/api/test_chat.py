@@ -16,6 +16,7 @@ class FakeChatService:
                 "provider": "coarena",
                 "model": "gpt-6-luna",
                 "usage": None,
+                "estimated_cost": None,
             },
         )()
 
@@ -33,6 +34,7 @@ class FakeStructuredChatService:
                 "provider": "coarena",
                 "model": "gpt-6-luna",
                 "usage": None,
+                "estimated_cost": None,
             },
         )()
 

@@ -8,10 +8,14 @@ from fastapi.responses import StreamingResponse
 from multi_provider_ai_backend.core.exceptions import ApplicationException
 from multi_provider_ai_backend.dependencies.chat import ChatServiceDep
 from multi_provider_ai_backend.dependencies.streaming import StreamingServiceDep
-from multi_provider_ai_backend.providers.models import ChatCompletionStreamUsage
+from multi_provider_ai_backend.providers.models import (
+    ChatCompletionStreamChunk,
+    ChatCompletionStreamUsage,
+)
 from multi_provider_ai_backend.schemas.chat import (
     ChatCompletionInput,
     ChatCompletionOutput,
+    ChatCompletionStreamUsageOutput,
 )
 
 router = APIRouter()
@@ -39,11 +43,21 @@ async def _stream_chat_events(
     try:
         async for event in stream:
             if isinstance(event, ChatCompletionStreamUsage):
+                usage_output = ChatCompletionStreamUsageOutput(
+                    provider=event.provider,
+                    model=event.model,
+                    usage=event.usage,
+                )
+
                 yield _format_sse_event(
                     event="usage",
-                    data=event.model_dump(mode="json"),
+                    data=usage_output.model_dump(
+                        mode="json",
+                        exclude_none=True,
+                    ),
                 )
-            else:
+
+            elif isinstance(event, ChatCompletionStreamChunk):
                 yield _format_sse_event(
                     event="chunk",
                     data=event.model_dump(mode="json"),
@@ -92,6 +106,7 @@ async def create_chat_completion(
         provider=result.provider,
         model=result.model,
         usage=result.usage,
+        estimated_cost=result.estimated_cost,
     )
 
 

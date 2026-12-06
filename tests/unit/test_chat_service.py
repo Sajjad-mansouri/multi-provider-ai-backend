@@ -2,7 +2,6 @@ import pytest
 
 from multi_provider_ai_backend.core.config import Settings
 from multi_provider_ai_backend.prompts.builder import PromptBuilder
-from multi_provider_ai_backend.providers.base import BaseLLMProvider
 from multi_provider_ai_backend.providers.factory import ProviderFactory
 from multi_provider_ai_backend.providers.models import ChatCompletionRequest, ChatCompletionResponse
 from multi_provider_ai_backend.providers.registry import ProviderRegistry
@@ -10,13 +9,23 @@ from multi_provider_ai_backend.schemas.chat import ChatCompletionInput
 from multi_provider_ai_backend.services.chat import ChatService
 
 
-class FakeProvider(BaseLLMProvider):
+class FakeProvider:
+    def __init__(
+        self,
+        provider_name: str,
+        model: str,
+    ) -> None:
+        self._provider_name = provider_name
+        self.model = model
+
     @property
     def provider_name(self) -> str:
-        return "fake"
+        return self._provider_name
 
-    async def generate(self, request: ChatCompletionRequest) -> ChatCompletionResponse:
-
+    async def generate(
+        self,
+        request: ChatCompletionRequest,
+    ) -> ChatCompletionResponse:
         return ChatCompletionResponse(
             content=f"Received {len(request.messages)} messages",
             provider=self.provider_name,
@@ -29,7 +38,13 @@ async def test_chat_service_uses_default_provider() -> None:
     settings = Settings(default_provider="gemini", _env_file=None)
 
     registry = ProviderRegistry()
-    registry.register("gemini", lambda: FakeProvider(model="fake-gemini-model"))
+    registry.register(
+        "gemini",
+        lambda: FakeProvider(
+            provider_name="gemini",
+            model="fake-gemini-model",
+        ),
+    )
 
     factory = ProviderFactory(settings=settings, registry=registry)
 
@@ -43,7 +58,7 @@ async def test_chat_service_uses_default_provider() -> None:
     result = await service.complete(request)
 
     assert result.content == "Received 2 messages"
-    assert result.provider == "fake"
+    assert result.provider == "gemini"
     assert result.model == "fake-gemini-model"
 
 
@@ -57,11 +72,17 @@ async def test_chat_service_uses_explicit_provider() -> None:
     registry = ProviderRegistry()
     registry.register(
         "gemini",
-        lambda: FakeProvider(model="fake-gemini-model"),
+        lambda: FakeProvider(
+            provider_name="gemini",
+            model="fake-gemini-model",
+        ),
     )
     registry.register(
         "coarena",
-        lambda: FakeProvider(model="fake-coarena-model"),
+        lambda: FakeProvider(
+            provider_name="coarena",
+            model="fake-coarena-model",
+        ),
     )
 
     factory = ProviderFactory(
@@ -110,7 +131,10 @@ async def test_chat_service_forwards_request_parameters() -> None:
     registry = ProviderRegistry()
     registry.register(
         "gemini",
-        lambda: CapturingProvider(model="fake-model"),
+        lambda: CapturingProvider(
+            provider_name="gemini",
+            model="fake-gemini-model",
+        ),
     )
 
     service = ChatService(

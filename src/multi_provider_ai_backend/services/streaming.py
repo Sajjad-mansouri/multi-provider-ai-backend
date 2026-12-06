@@ -5,10 +5,15 @@ from multi_provider_ai_backend.prompts.builder import PromptBuilder
 from multi_provider_ai_backend.providers.factory import ProviderFactory
 from multi_provider_ai_backend.providers.models import (
     ChatCompletionRequest,
-    ChatCompletionStreamEvent,
+    ChatCompletionStreamChunk,
+    ChatCompletionStreamUsage,
     ChatMessage,
 )
-from multi_provider_ai_backend.schemas.chat import ChatCompletionInput
+from multi_provider_ai_backend.schemas.chat import (
+    ChatCompletionInput,
+    ChatCompletionStreamUsageOutput,
+)
+from multi_provider_ai_backend.services.cost import CostCalculator
 
 
 class StreamingService:
@@ -16,14 +21,16 @@ class StreamingService:
         self,
         provider_factory: ProviderFactory,
         prompt_builder: PromptBuilder,
+        cost_calculator: CostCalculator | None = None,
     ) -> None:
         self.provider_factory = provider_factory
         self.prompt_builder = prompt_builder
+        self.cost_calculator = cost_calculator
 
     async def stream(
         self,
         request: ChatCompletionInput,
-    ) -> AsyncIterator[ChatCompletionStreamEvent]:
+    ) -> AsyncIterator[ChatCompletionStreamChunk | ChatCompletionStreamUsageOutput]:
         provider_name = request.provider or self.provider_factory.settings.default_provider
 
         messages = tuple(
@@ -49,4 +56,21 @@ class StreamingService:
 
         async with aclosing(provider.stream(provider_request)) as provider_stream:
             async for event in provider_stream:
-                yield event
+                if isinstance(event, ChatCompletionStreamUsage):
+                    estimated_cost = None
+
+                    if self.cost_calculator is not None:
+                        estimated_cost = self.cost_calculator.calculate(
+                            provider=event.provider,
+                            model=event.model,
+                            usage=event.usage,
+                        )
+
+                    yield ChatCompletionStreamUsageOutput(
+                        provider=event.provider,
+                        model=event.model,
+                        usage=event.usage,
+                        estimated_cost=estimated_cost,
+                    )
+                else:
+                    yield event

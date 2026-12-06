@@ -1,3 +1,4 @@
+from decimal import Decimal
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -20,5 +21,11 @@ class StructuredChatCompletionOutput(BaseModel):
     model: str = Field(min_length=1)
     usage: TokenUsage | None = Field(
         default=None,
+        exclude_if=lambda value: value is None,
+    )
+    estimated_cost: Decimal | None = Field(
+        default=None,
+        ge=0,
+        allow_inf_nan=False,
         exclude_if=lambda value: value is None,
     )

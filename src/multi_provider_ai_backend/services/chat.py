@@ -12,10 +12,14 @@ from multi_provider_ai_backend.resilience.fallback import (
     ProviderFallbackExecutor,
 )
 from multi_provider_ai_backend.resilience.retry import RetryExecutor
-from multi_provider_ai_backend.schemas.chat import ChatCompletionInput
+from multi_provider_ai_backend.schemas.chat import (
+    ChatCompletionInput,
+    ChatCompletionOutput,
+)
 from multi_provider_ai_backend.schemas.structured_output import (
     StructuredChatCompletionOutput,
 )
+from multi_provider_ai_backend.services.cost import CostCalculator
 from multi_provider_ai_backend.services.structured_output import JSONOutputParser
 
 
@@ -28,6 +32,7 @@ class ChatService:
         circuit_breaker_registry: CircuitBreakerRegistry | None = None,
         fallback_executor: ProviderFallbackExecutor | None = None,
         json_output_parser: JSONOutputParser | None = None,
+        cost_calculator: CostCalculator | None = None,
     ) -> None:
         self.provider_factory = provider_factory
         self.prompt_builder = prompt_builder
@@ -35,11 +40,12 @@ class ChatService:
         self.circuit_breaker_registry = circuit_breaker_registry
         self.fallback_executor = fallback_executor or ProviderFallbackExecutor(enabled=False)
         self.json_output_parser = json_output_parser or JSONOutputParser()
+        self.cost_calculator = cost_calculator
 
     async def complete(
         self,
         request: ChatCompletionInput,
-    ) -> ChatCompletionResponse | StructuredChatCompletionOutput:
+    ) -> ChatCompletionOutput | StructuredChatCompletionOutput:
         primary_provider_name = request.provider or self.provider_factory.settings.default_provider
 
         fallback_provider_name = None
@@ -90,8 +96,23 @@ class ChatService:
             operation=execute_provider,
         )
 
+        estimated_cost = None
+
+        if self.cost_calculator is not None and provider_response.usage is not None:
+            estimated_cost = self.cost_calculator.calculate(
+                provider=provider_response.provider,
+                model=provider_response.model,
+                usage=provider_response.usage,
+            )
+
         if request.response_format.type == "text":
-            return provider_response
+            return ChatCompletionOutput(
+                content=provider_response.content,
+                provider=provider_response.provider,
+                model=provider_response.model,
+                usage=provider_response.usage,
+                estimated_cost=estimated_cost,
+            )
 
         parsed_content = self.json_output_parser.parse_object(
             provider_response.content,
@@ -102,6 +123,7 @@ class ChatService:
             provider=provider_response.provider,
             model=provider_response.model,
             usage=provider_response.usage,
+            estimated_cost=estimated_cost,
         )
 
     @staticmethod
