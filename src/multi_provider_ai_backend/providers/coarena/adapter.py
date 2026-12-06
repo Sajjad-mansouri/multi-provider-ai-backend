@@ -3,6 +3,7 @@ import logging
 from collections.abc import AsyncIterator
 
 import httpx
+from pydantic import ValidationError
 
 from multi_provider_ai_backend.core.exceptions import (
     ProviderAPIException,
@@ -13,6 +14,7 @@ from multi_provider_ai_backend.providers.models import (
     ChatCompletionRequest,
     ChatCompletionResponse,
     ChatCompletionStreamChunk,
+    TokenUsage,
 )
 from multi_provider_ai_backend.providers.sse import iter_sse_data
 
@@ -87,6 +89,52 @@ class CoarenaProvider(BaseLLMProvider):
             "Authorization": f"Bearer {self.api_key}",
             "Content-Type": "application/json",
         }
+
+    @staticmethod
+    def _extract_usage(response_data: object) -> TokenUsage | None:
+        if not isinstance(response_data, dict):
+            return None
+
+        usage_data = response_data.get("usage")
+
+        if usage_data is None:
+            return None
+
+        if not isinstance(usage_data, dict):
+            logger.warning(
+                "Coarena returned invalid usage metadata",
+                extra={
+                    "error_type": "InvalidUsageMetadata",
+                },
+            )
+            return None
+
+        prompt_tokens_details = usage_data.get("prompt_tokens_details")
+
+        cached_input_tokens = None
+
+        if isinstance(prompt_tokens_details, dict):
+            cached_tokens = prompt_tokens_details.get("cached_tokens")
+
+            if type(cached_tokens) is int and cached_tokens >= 0:
+                cached_input_tokens = cached_tokens
+
+        try:
+            return TokenUsage(
+                input_tokens=usage_data["prompt_tokens"],
+                output_tokens=usage_data["completion_tokens"],
+                total_tokens=usage_data["total_tokens"],
+                cached_input_tokens=cached_input_tokens,
+            )
+
+        except (KeyError, TypeError, ValidationError) as exc:
+            logger.warning(
+                "Coarena returned incomplete or invalid usage metadata",
+                extra={
+                    "error_type": type(exc).__name__,
+                },
+            )
+            return None
 
     async def generate(
         self,
@@ -189,10 +237,13 @@ class CoarenaProvider(BaseLLMProvider):
                 retryable=False,
             ) from exc
 
+        usage = self._extract_usage(response_data)
+
         return ChatCompletionResponse(
             content=generated_text,
             provider=self.provider_name,
             model=actual_model,
+            usage=usage,
         )
 
     async def stream(

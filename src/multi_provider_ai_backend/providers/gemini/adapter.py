@@ -3,6 +3,7 @@ import logging
 from collections.abc import AsyncIterator
 
 import httpx
+from pydantic import ValidationError
 
 from multi_provider_ai_backend.core.exceptions import (
     ProviderAPIException,
@@ -13,6 +14,7 @@ from multi_provider_ai_backend.providers.models import (
     ChatCompletionRequest,
     ChatCompletionResponse,
     ChatCompletionStreamChunk,
+    TokenUsage,
 )
 from multi_provider_ai_backend.providers.sse import iter_sse_data
 
@@ -103,6 +105,52 @@ class GeminiProvider(BaseLLMProvider):
             "x-goog-api-key": self.api_key,
             "Content-Type": "application/json",
         }
+
+    @staticmethod
+    def _extract_usage(response_data: object) -> TokenUsage | None:
+        if not isinstance(response_data, dict):
+            return None
+
+        usage_metadata = response_data.get("usageMetadata")
+
+        if usage_metadata is None:
+            return None
+
+        if not isinstance(usage_metadata, dict):
+            logger.warning(
+                "Gemini returned invalid usage metadata",
+                extra={
+                    "error_type": "InvalidUsageMetadata",
+                },
+            )
+            return None
+
+        thoughts_tokens = usage_metadata.get("thoughtsTokenCount", 0)
+
+        if type(thoughts_tokens) is not int or thoughts_tokens < 0:
+            thoughts_tokens = 0
+
+        cached_input_tokens = usage_metadata.get("cachedContentTokenCount")
+
+        if type(cached_input_tokens) is not int or cached_input_tokens < 0:
+            cached_input_tokens = None
+
+        try:
+            return TokenUsage(
+                input_tokens=usage_metadata["promptTokenCount"],
+                output_tokens=(usage_metadata["candidatesTokenCount"] + thoughts_tokens),
+                total_tokens=usage_metadata["totalTokenCount"],
+                cached_input_tokens=cached_input_tokens,
+            )
+
+        except (KeyError, TypeError, ValidationError) as exc:
+            logger.warning(
+                "Gemini returned incomplete or invalid usage metadata",
+                extra={
+                    "error_type": type(exc).__name__,
+                },
+            )
+            return None
 
     async def generate(
         self,
@@ -203,10 +251,13 @@ class GeminiProvider(BaseLLMProvider):
                 retryable=False,
             ) from exc
 
+        usage = self._extract_usage(response_data)
+
         return ChatCompletionResponse(
             content=generated_text,
             provider=self.provider_name,
             model=self.model,
+            usage=usage,
         )
 
     async def stream(
