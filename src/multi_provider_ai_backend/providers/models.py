@@ -21,12 +21,22 @@ class ChatCompletionRequest(BaseModel):
     response_format: ProviderResponseFormat = "text"
 
 
+class TokenUsage(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    input_tokens: int = Field(ge=0)
+    output_tokens: int = Field(ge=0)
+    total_tokens: int = Field(ge=0)
+    cached_input_tokens: int | None = Field(default=None, ge=0)
+
+
 class ChatCompletionResponse(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     content: str
     provider: str
     model: str
+    usage: TokenUsage | None = None
 
 
 class ChatCompletionStreamChunk(BaseModel):
