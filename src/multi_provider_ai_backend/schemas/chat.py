@@ -2,6 +2,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from multi_provider_ai_backend.providers.models import TokenUsage
 from multi_provider_ai_backend.schemas.response_format import ResponseFormat
 
 ChatRole = Literal[
@@ -61,3 +62,7 @@ class ChatCompletionOutput(BaseModel):
     content: str | dict[str, Any]
     provider: ChatProvider
     model: str
+    usage: TokenUsage | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+    )

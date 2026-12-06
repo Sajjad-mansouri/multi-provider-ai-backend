@@ -101,6 +101,7 @@ class ChatService:
             content=parsed_content,
             provider=provider_response.provider,
             model=provider_response.model,
+            usage=provider_response.usage,
         )
 
     @staticmethod

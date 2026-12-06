@@ -2,6 +2,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from multi_provider_ai_backend.providers.models import TokenUsage
+
 StructuredOutputData = dict[str, Any]
 
 
@@ -16,3 +18,7 @@ class StructuredChatCompletionOutput(BaseModel):
     )
     provider: Literal["gemini", "coarena"]
     model: str = Field(min_length=1)
+    usage: TokenUsage | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+    )
