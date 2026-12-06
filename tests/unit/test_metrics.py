@@ -1,0 +1,77 @@
+from prometheus_client import CollectorRegistry, generate_latest
+
+from multi_provider_ai_backend.observability.metrics import MetricsCollector
+
+
+def test_metrics_collector_creates_independent_registry() -> None:
+    first = MetricsCollector()
+    second = MetricsCollector()
+
+    assert first.registry is not second.registry
+
+
+def test_http_metrics_are_recorded() -> None:
+    collector = MetricsCollector()
+
+    collector.observe_http_request(
+        method="POST",
+        route="/chat/completions",
+        status_code=200,
+        duration=0.25,
+    )
+
+    output = generate_latest(collector.registry).decode()
+
+    assert (
+        'http_requests_total{method="POST",route="/chat/completions",status_code="200"} 1.0'
+        in output
+    )
+    assert "http_request_duration_seconds_count" in output
+
+
+def test_provider_metrics_are_recorded() -> None:
+    collector = MetricsCollector()
+
+    collector.observe_provider_request(
+        provider="gemini",
+        model="gemini-2.5-flash",
+        status="success",
+        duration=1.5,
+    )
+
+    output = generate_latest(collector.registry).decode()
+
+    assert (
+        'provider_requests_total{model="gemini-2.5-flash",provider="gemini",status="success"} 1.0'
+        in output
+    )
+    assert "provider_request_duration_seconds_count" in output
+
+
+def test_metrics_can_use_explicit_registry() -> None:
+    registry = CollectorRegistry()
+
+    collector = MetricsCollector(registry=registry)
+
+    assert collector.registry is registry
+
+
+def test_metrics_do_not_share_data_between_collectors() -> None:
+    first = MetricsCollector()
+    second = MetricsCollector()
+
+    first.observe_http_request(
+        method="GET",
+        route="/health",
+        status_code=200,
+        duration=0.01,
+    )
+
+    first_output = generate_latest(first.registry).decode()
+    second_output = generate_latest(second.registry).decode()
+
+    assert 'http_requests_total{method="GET",route="/health",status_code="200"} 1.0' in first_output
+    assert (
+        'http_requests_total{method="GET",route="/health",status_code="200"} 1.0'
+        not in second_output
+    )
