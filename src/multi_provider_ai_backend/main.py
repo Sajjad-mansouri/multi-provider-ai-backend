@@ -4,9 +4,11 @@ from multi_provider_ai_backend.api.router import api_router
 from multi_provider_ai_backend.core.config import Settings, get_settings
 from multi_provider_ai_backend.core.exception_handlers import register_exception_handlers
 from multi_provider_ai_backend.lifespan import lifespan
+from multi_provider_ai_backend.middleware.metrics import MetricsMiddleware
 from multi_provider_ai_backend.middleware.request_id import RequestIDMiddleware
 from multi_provider_ai_backend.middleware.request_logging import RequestLoggingMiddleware
 from multi_provider_ai_backend.middleware.timing import TimingMiddleware
+from multi_provider_ai_backend.observability.metrics import MetricsCollector
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -18,10 +20,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         debug=resolved_settings.debug,
         lifespan=lifespan,
     )
+
+    metrics = MetricsCollector()
+
     app.state.settings = resolved_settings
+    app.state.metrics = metrics
+
     app.include_router(api_router)
     register_exception_handlers(app)
 
+    app.add_middleware(
+        MetricsMiddleware,
+        metrics=metrics,
+    )
     app.add_middleware(RequestLoggingMiddleware)
     app.add_middleware(TimingMiddleware)
     app.add_middleware(RequestIDMiddleware)
