@@ -2,6 +2,11 @@ from uuid import uuid4
 
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from multi_provider_ai_backend.observability.context import (
+    reset_request_id,
+    set_request_id,
+)
+
 
 class RequestIDMiddleware:
     def __init__(
@@ -27,6 +32,8 @@ class RequestIDMiddleware:
         scope.setdefault("state", {})
         scope["state"]["request_id"] = request_id
 
+        token = set_request_id(request_id)
+
         async def send_with_request_id(message: Message) -> None:
             if message["type"] == "http.response.start":
                 headers = list(message.get("headers", []))
@@ -40,4 +47,7 @@ class RequestIDMiddleware:
 
             await send(message)
 
-        await self.app(scope, receive, send_with_request_id)
+        try:
+            await self.app(scope, receive, send_with_request_id)
+        finally:
+            reset_request_id(token)
