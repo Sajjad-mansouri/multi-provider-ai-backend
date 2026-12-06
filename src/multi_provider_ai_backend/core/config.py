@@ -1,3 +1,4 @@
+from decimal import Decimal
 from functools import lru_cache
 from typing import Literal
 
@@ -12,6 +13,7 @@ class Settings(BaseSettings):
         env_file_encoding="utf-8",
         case_sensitive=False,
         extra="ignore",
+        env_ignore_empty=True,
     )
 
     app_name: str = Field(default="Multi-Provider AI Backend", min_length=1)
@@ -33,6 +35,38 @@ class Settings(BaseSettings):
 
     coarena_api_key: SecretStr | None = None
     coarena_model: str = "gpt-6-luna"
+
+    gemini_input_price_per_million: Decimal | None = Field(
+        default=None,
+        ge=0,
+        allow_inf_nan=False,
+    )
+    gemini_output_price_per_million: Decimal | None = Field(
+        default=None,
+        ge=0,
+        allow_inf_nan=False,
+    )
+    gemini_cached_input_price_per_million: Decimal | None = Field(
+        default=None,
+        ge=0,
+        allow_inf_nan=False,
+    )
+
+    coarena_input_price_per_million: Decimal | None = Field(
+        default=None,
+        ge=0,
+        allow_inf_nan=False,
+    )
+    coarena_output_price_per_million: Decimal | None = Field(
+        default=None,
+        ge=0,
+        allow_inf_nan=False,
+    )
+    coarena_cached_input_price_per_million: Decimal | None = Field(
+        default=None,
+        ge=0,
+        allow_inf_nan=False,
+    )
 
     provider_connect_timeout: float = Field(
         default=5.0,
