@@ -1,5 +1,11 @@
 from dataclasses import dataclass
 
+from sqlalchemy.ext.asyncio import (
+    AsyncEngine,
+    AsyncSession,
+    async_sessionmaker,
+)
+
 from multi_provider_ai_backend.core.config import Settings
 from multi_provider_ai_backend.observability.metrics import MetricsCollector
 from multi_provider_ai_backend.observability.tracing import TracingManager
@@ -17,4 +23,6 @@ class ApplicationContainer:
     metrics: MetricsCollector
     tracing: TracingManager
     cost_calculator: CostCalculator
+    database_engine: AsyncEngine
+    session_factory: async_sessionmaker[AsyncSession]
     circuit_breaker_registry: CircuitBreakerRegistry | None = None

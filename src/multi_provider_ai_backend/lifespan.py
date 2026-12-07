@@ -7,6 +7,10 @@ from fastapi import FastAPI
 
 from multi_provider_ai_backend.core.container import ApplicationContainer
 from multi_provider_ai_backend.core.logging import configure_logging
+from multi_provider_ai_backend.db.engine import (
+    create_database_engine,
+    create_session_factory,
+)
 from multi_provider_ai_backend.providers.coarena.adapter import CoarenaProvider
 from multi_provider_ai_backend.providers.factory import ProviderFactory
 from multi_provider_ai_backend.providers.gemini.adapter import GeminiProvider
@@ -27,6 +31,12 @@ logger = logging.getLogger(__name__)
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings = app.state.settings
+    database_engine = create_database_engine(
+        database_url=settings.database_url.get_secret_value(),
+        echo=settings.database_echo,
+    )
+    session_factory = create_session_factory(database_engine)
+
     configure_logging(settings.log_level)
 
     timeout_policy = TimeoutPolicy(
@@ -104,6 +114,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             tracing=tracing,
             cost_calculator=cost_calculator,
             circuit_breaker_registry=circuit_breaker_registry,
+            database_engine=database_engine,
+            session_factory=session_factory,
         )
 
         app.state.container = container
@@ -125,6 +137,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             tracing.force_flush()
             tracing.shutdown()
 
+        await database_engine.dispose()
         await http_client.aclose()
 
         logger.info("Application shutdown started")

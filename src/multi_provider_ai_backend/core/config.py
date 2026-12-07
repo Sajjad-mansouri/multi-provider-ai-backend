@@ -103,6 +103,13 @@ class Settings(BaseSettings):
         allow_inf_nan=False,
     )
 
+    database_url: SecretStr = Field(
+        default=SecretStr(
+            "postgresql+asyncpg://postgres:postgres@localhost:5432/multi_provider_ai_backend"
+        ),
+    )
+    database_echo: bool = False
+
 
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:

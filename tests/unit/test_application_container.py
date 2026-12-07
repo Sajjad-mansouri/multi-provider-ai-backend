@@ -1,5 +1,7 @@
 from unittest.mock import Mock
 
+from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
+
 from multi_provider_ai_backend.core.config import Settings
 from multi_provider_ai_backend.core.container import ApplicationContainer
 from multi_provider_ai_backend.observability.metrics import MetricsCollector
@@ -17,6 +19,8 @@ def test_application_container_stores_shared_dependencies() -> None:
     metrics = Mock(spec=MetricsCollector)
     tracing = Mock(spec=TracingManager)
     cost_calculator = Mock(spec=CostCalculator)
+    database_engine = Mock(spec=AsyncEngine)
+    session_factory = Mock(spec=async_sessionmaker)
     circuit_breaker_registry = Mock(spec=CircuitBreakerRegistry)
 
     container = ApplicationContainer(
@@ -25,6 +29,8 @@ def test_application_container_stores_shared_dependencies() -> None:
         metrics=metrics,
         tracing=tracing,
         cost_calculator=cost_calculator,
+        database_engine=database_engine,
+        session_factory=session_factory,
         circuit_breaker_registry=circuit_breaker_registry,
     )
 
@@ -33,6 +39,8 @@ def test_application_container_stores_shared_dependencies() -> None:
     assert container.metrics is metrics
     assert container.tracing is tracing
     assert container.cost_calculator is cost_calculator
+    assert container.database_engine is database_engine
+    assert container.session_factory is session_factory
     assert container.circuit_breaker_registry is circuit_breaker_registry
 
 
@@ -43,6 +51,8 @@ def test_application_container_allows_missing_circuit_breaker_registry() -> None
         metrics=Mock(spec=MetricsCollector),
         tracing=Mock(spec=TracingManager),
         cost_calculator=Mock(spec=CostCalculator),
+        database_engine=Mock(spec=AsyncEngine),
+        session_factory=Mock(spec=async_sessionmaker),
     )
 
     assert container.circuit_breaker_registry is None

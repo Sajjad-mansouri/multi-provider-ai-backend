@@ -22,6 +22,14 @@ async def test_lifespan_initializes_and_releases_application_resources(
     http_client = Mock()
     http_client.aclose = AsyncMock()
 
+    database_engine = Mock()
+    database_engine.dispose = AsyncMock()
+
+    session_factory = Mock()
+
+    create_database_engine = Mock(return_value=database_engine)
+    create_session_factory = Mock(return_value=session_factory)
+
     configure_logging = Mock()
 
     monkeypatch.setattr(
@@ -31,6 +39,14 @@ async def test_lifespan_initializes_and_releases_application_resources(
     monkeypatch.setattr(
         "multi_provider_ai_backend.lifespan.httpx.AsyncClient",
         Mock(return_value=http_client),
+    )
+    monkeypatch.setattr(
+        "multi_provider_ai_backend.lifespan.create_database_engine",
+        create_database_engine,
+    )
+    monkeypatch.setattr(
+        "multi_provider_ai_backend.lifespan.create_session_factory",
+        create_session_factory,
     )
 
     app = SimpleNamespace(
@@ -56,6 +72,15 @@ async def test_lifespan_initializes_and_releases_application_resources(
         assert isinstance(container.cost_calculator, CostCalculator)
         assert container.circuit_breaker_registry is not None
 
+        assert container.database_engine is database_engine
+        assert container.session_factory is session_factory
+
+        create_database_engine.assert_called_once_with(
+            database_url=settings.database_url.get_secret_value(),
+            echo=settings.database_echo,
+        )
+        create_session_factory.assert_called_once_with(database_engine)
+
         configure_logging.assert_called_once_with(settings.log_level)
 
         tracing.get_tracer.assert_called_once_with(
@@ -67,4 +92,5 @@ async def test_lifespan_initializes_and_releases_application_resources(
     tracing.force_flush.assert_called_once()
     tracing.shutdown.assert_called_once()
 
+    database_engine.dispose.assert_awaited_once()
     http_client.aclose.assert_awaited_once()
