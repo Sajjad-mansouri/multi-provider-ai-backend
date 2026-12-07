@@ -1,5 +1,6 @@
 from collections.abc import AsyncIterator
 from contextlib import aclosing
+from time import perf_counter
 
 from opentelemetry.trace import Status, StatusCode, Tracer
 
@@ -35,12 +36,15 @@ class TracingLLMProvider(BaseLLMProvider):
             record_exception=False,
             set_status_on_exception=False,
         ) as span:
+            start_time = perf_counter()
+
             span.set_attribute("app.llm.provider", self.provider_name)
             span.set_attribute("app.llm.model", self.model)
             span.set_attribute("app.llm.operation", "generate")
 
             try:
                 response = await self.provider.generate(request)
+
             except Exception as exc:
                 span.record_exception(exc)
                 span.set_status(
@@ -51,8 +55,13 @@ class TracingLLMProvider(BaseLLMProvider):
                 )
                 raise
 
-            span.set_status(Status(status_code=StatusCode.OK))
-            return response
+            else:
+                span.set_status(Status(status_code=StatusCode.OK))
+                return response
+
+            finally:
+                duration_ms = (perf_counter() - start_time) * 1000
+                span.set_attribute("app.llm.duration_ms", duration_ms)
 
     def stream(
         self,
@@ -69,6 +78,8 @@ class TracingLLMProvider(BaseLLMProvider):
             record_exception=False,
             set_status_on_exception=False,
         ) as span:
+            start_time = perf_counter()
+
             span.set_attribute("app.llm.provider", self.provider_name)
             span.set_attribute("app.llm.model", self.model)
             span.set_attribute("app.llm.operation", "stream")
@@ -87,5 +98,10 @@ class TracingLLMProvider(BaseLLMProvider):
                     )
                 )
                 raise
+
             else:
                 span.set_status(Status(status_code=StatusCode.OK))
+
+            finally:
+                duration_ms = (perf_counter() - start_time) * 1000
+                span.set_attribute("app.llm.duration_ms", duration_ms)

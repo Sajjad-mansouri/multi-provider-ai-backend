@@ -1,7 +1,7 @@
 from collections.abc import AsyncIterator
 
 import pytest
-from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace import ReadableSpan, TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import (
     InMemorySpanExporter,
@@ -107,6 +107,13 @@ def create_test_request() -> ChatCompletionRequest:
     )
 
 
+def assert_span_duration(span: ReadableSpan) -> None:
+    duration_ms = span.attributes["app.llm.duration_ms"]
+
+    assert isinstance(duration_ms, float | int)
+    assert duration_ms >= 0
+
+
 @pytest.mark.asyncio
 async def test_generate_creates_span_with_provider_attributes() -> None:
     original_provider = FakeProvider()
@@ -130,6 +137,7 @@ async def test_generate_creates_span_with_provider_attributes() -> None:
         assert span.attributes["app.llm.model"] == "fake-model"
         assert span.attributes["app.llm.operation"] == "generate"
         assert span.status.status_code == StatusCode.OK
+        assert_span_duration(span)
     finally:
         tracer_provider.shutdown()
 
@@ -156,6 +164,7 @@ async def test_generate_records_exception_in_span() -> None:
 
         assert span.name == "provider.generate"
         assert span.status.status_code == StatusCode.ERROR
+        assert_span_duration(span)
 
         exception_events = [event for event in span.events if event.name == "exception"]
 
@@ -188,6 +197,7 @@ async def test_stream_creates_span_after_successful_completion() -> None:
         assert span.attributes["app.llm.model"] == "fake-model"
         assert span.attributes["app.llm.operation"] == "stream"
         assert span.status.status_code == StatusCode.OK
+        assert_span_duration(span)
     finally:
         tracer_provider.shutdown()
 
@@ -217,6 +227,7 @@ async def test_stream_records_exception_in_span() -> None:
 
         assert span.name == "provider.stream"
         assert span.status.status_code == StatusCode.ERROR
+        assert_span_duration(span)
 
         exception_events = [event for event in span.events if event.name == "exception"]
 
@@ -251,5 +262,6 @@ async def test_closing_stream_closes_provider_and_finishes_span() -> None:
 
         assert span.name == "provider.stream"
         assert span.status.status_code == StatusCode.UNSET
+        assert_span_duration(span)
     finally:
         tracer_provider.shutdown()

@@ -1,3 +1,5 @@
+from time import perf_counter
+
 from opentelemetry.trace import Status, StatusCode, Tracer
 
 from multi_provider_ai_backend.prompts.builder import PromptBuilder
@@ -53,7 +55,13 @@ class ChatService:
         if self.tracer is None:
             return await self._complete(request)
 
-        with self.tracer.start_as_current_span("chat.complete") as span:
+        with self.tracer.start_as_current_span(
+            "chat.complete",
+            record_exception=False,
+            set_status_on_exception=False,
+        ) as span:
+            start_time = perf_counter()
+
             span.set_attribute(
                 "app.llm.requested_provider",
                 request.provider or self.provider_factory.settings.default_provider,
@@ -80,10 +88,14 @@ class ChatService:
                 )
                 raise
 
-            span.set_attribute("app.llm.provider", result.provider)
-            span.set_attribute("app.llm.model", result.model)
+            else:
+                span.set_attribute("app.llm.provider", result.provider)
+                span.set_attribute("app.llm.model", result.model)
+                return result
 
-            return result
+            finally:
+                duration_ms = (perf_counter() - start_time) * 1000
+                span.set_attribute("app.llm.duration_ms", duration_ms)
 
     async def _complete(
         self,
