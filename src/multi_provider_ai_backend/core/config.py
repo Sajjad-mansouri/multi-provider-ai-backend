@@ -124,6 +124,12 @@ class Settings(BaseSettings):
         default_factory=list,
     )
 
+    database_health_check_timeout: float = Field(
+        default=3.0,
+        gt=0,
+        allow_inf_nan=False,
+    )
+
     @model_validator(mode="after")
     def validate_production_settings(self) -> "Settings":
         if self.environment != "production":

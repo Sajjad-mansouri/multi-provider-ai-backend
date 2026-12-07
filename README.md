@@ -541,6 +541,71 @@ uv run alembic downgrade base
 - Configure `APP_DATABASE_URL` before running migration commands.
 - Never point migration commands at a production database without reviewing the migration and following the deployment procedure.
 
+
+## Health Checks
+
+The application exposes three health endpoints:
+
+| Endpoint | Purpose | Database Required |
+|---|---|---|
+| `GET /health` | Returns basic application information | No |
+| `GET /health/live` | Checks whether the application process is alive | No |
+| `GET /health/ready` | Checks whether the application can access PostgreSQL | Yes |
+
+### Liveness
+
+`GET /health/live`
+
+Returns HTTP 200 when the application is running.
+
+This endpoint does not check external dependencies. Database failures do not affect liveness.
+
+Example response:
+
+```json
+{
+  "status": "ok"
+}
+```
+
+### Readiness
+
+`GET /health/ready`
+
+Executes a lightweight `SELECT 1` query against PostgreSQL.
+
+Possible responses:
+
+- HTTP 200: Database is available.
+- HTTP 503: Database is unavailable or the health check timed out.
+
+The database health check timeout is configurable:
+
+```dotenv
+APP_DATABASE_HEALTH_CHECK_TIMEOUT=3.0
+```
+
+The default timeout is 3 seconds.
+
+Database errors and internal exception details are never exposed in the public response.
+
+Example successful response:
+
+```json
+{
+  "status": "ok"
+}
+```
+
+Example unsuccessful response:
+
+```json
+{
+  "status": "unavailable"
+}
+```
+
+
 ### Integration Test Database
 
 A dedicated PostgreSQL database for integration tests is provided through Docker Compose.
