@@ -31,13 +31,12 @@ logger = logging.getLogger(__name__)
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings = app.state.settings
+    configure_logging(settings.log_level)
     database_engine = create_database_engine(
         database_url=settings.database_url.get_secret_value(),
         echo=settings.database_echo,
     )
     session_factory = create_session_factory(database_engine)
-
-    configure_logging(settings.log_level)
 
     timeout_policy = TimeoutPolicy(
         connect=settings.provider_connect_timeout,
