@@ -1,3 +1,5 @@
+from decimal import Decimal
+
 import pytest
 from prometheus_client import CollectorRegistry, generate_latest
 
@@ -178,4 +180,100 @@ def test_llm_token_usage_metrics_reject_negative_values(
             model="gemini-2.5-flash",
             input_tokens=input_tokens,
             output_tokens=output_tokens,
+        )
+
+
+def test_llm_estimated_cost_metric_is_recorded() -> None:
+    collector = MetricsCollector()
+
+    collector.observe_llm_estimated_cost(
+        provider="gemini",
+        model="gemini-2.5-flash",
+        estimated_cost=Decimal("0.0205"),
+    )
+
+    output = generate_latest(collector.registry).decode()
+
+    assert (
+        'llm_estimated_cost_usd_total{model="gemini-2.5-flash",provider="gemini"} 0.0205' in output
+    )
+
+
+def test_llm_estimated_cost_metric_accumulates_multiple_requests() -> None:
+    collector = MetricsCollector()
+
+    collector.observe_llm_estimated_cost(
+        provider="gemini",
+        model="gemini-2.5-flash",
+        estimated_cost=Decimal("0.0205"),
+    )
+
+    collector.observe_llm_estimated_cost(
+        provider="gemini",
+        model="gemini-2.5-flash",
+        estimated_cost=Decimal("0.0095"),
+    )
+
+    output = generate_latest(collector.registry).decode()
+
+    assert 'llm_estimated_cost_usd_total{model="gemini-2.5-flash",provider="gemini"} 0.03' in output
+
+
+def test_llm_estimated_cost_metric_separates_providers_and_models() -> None:
+    collector = MetricsCollector()
+
+    collector.observe_llm_estimated_cost(
+        provider="gemini",
+        model="gemini-2.5-flash",
+        estimated_cost=Decimal("0.02"),
+    )
+
+    collector.observe_llm_estimated_cost(
+        provider="coarena",
+        model="gpt-6-luna",
+        estimated_cost=Decimal("0.05"),
+    )
+
+    output = generate_latest(collector.registry).decode()
+
+    assert 'llm_estimated_cost_usd_total{model="gemini-2.5-flash",provider="gemini"} 0.02' in output
+    assert 'llm_estimated_cost_usd_total{model="gpt-6-luna",provider="coarena"} 0.05' in output
+
+
+def test_llm_estimated_cost_metric_accepts_zero() -> None:
+    collector = MetricsCollector()
+
+    collector.observe_llm_estimated_cost(
+        provider="gemini",
+        model="gemini-2.5-flash",
+        estimated_cost=Decimal("0"),
+    )
+
+    output = generate_latest(collector.registry).decode()
+
+    assert 'llm_estimated_cost_usd_total{model="gemini-2.5-flash",provider="gemini"} 0.0' in output
+
+
+@pytest.mark.parametrize(
+    "estimated_cost",
+    [
+        Decimal("-0.01"),
+        Decimal("NaN"),
+        Decimal("Infinity"),
+        Decimal("-Infinity"),
+    ],
+)
+def test_llm_estimated_cost_metric_rejects_invalid_values(
+    estimated_cost: Decimal,
+) -> None:
+    collector = MetricsCollector()
+
+    with pytest.raises(
+        ValueError,
+        match="Estimated cost must be finite and non-negative",
+    ):
+        collector.observe_llm_estimated_cost(
+            provider="gemini",
+            model="gemini-2.5-flash",
+            estimated_cost=estimated_cost,
         )
