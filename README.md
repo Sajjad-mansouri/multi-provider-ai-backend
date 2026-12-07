@@ -297,9 +297,89 @@ The project currently supports Gemini and Coarena through separate provider adap
 - Full test suite verification
 - Ruff lint and formatting checks
 
+
 ### Stage 10 — Observability & Monitoring
 
-Upcoming.
+Implemented.
+
+#### Observability Architecture
+
+- Application-level `MetricsCollector` and `TracingManager`.
+- Independent Prometheus `CollectorRegistry` for each application instance.
+- Application container manages shared observability dependencies.
+- Provider instrumentation is integrated through provider decorators.
+- Chat services receive tracing and metrics dependencies through dependency injection.
+
+#### HTTP Metrics
+
+- Total HTTP requests by method, route, and status code.
+- HTTP request duration histogram.
+- Metrics middleware records requests, including failed requests.
+- Non-HTTP ASGI scopes are ignored.
+
+#### LLM and Provider Metrics
+
+- Total provider requests by provider, model, and status.
+- Provider request duration.
+- Total input and output tokens.
+- Estimated LLM cost in USD.
+- LLM errors classified by error type.
+- Streaming request outcomes: success, error, and early close.
+- Streaming duration and content chunk counts.
+- Early stream closure tracking.
+
+#### Distributed Tracing
+
+- OpenTelemetry SDK integration.
+- Independent `TracerProvider` per application instance.
+- Configurable service name through `APP_TRACING_SERVICE_NAME`.
+- FastAPI server request instrumentation.
+- Provider-level spans and exception recording.
+- Trace context propagation across HTTP, chat services, and providers.
+- Streaming trace lifecycle and error tracking.
+- Explicit trace flushing and shutdown during application cleanup.
+
+#### Metrics Endpoint
+
+- `GET /metrics` exposes Prometheus-compatible metrics.
+- Endpoint is excluded from the OpenAPI schema.
+- Each application exposes metrics from its own registry.
+
+#### Configuration
+
+Observability-related configuration:
+
+| Environment Variable | Default | Description |
+|---|---|---|
+| `APP_TRACING_SERVICE_NAME` | `multi-provider-ai-backend` | OpenTelemetry service name |
+
+#### Resource Lifecycle
+
+- Shared HTTPX client initialized during application startup.
+- Metrics and tracing instances created at application construction.
+- Provider factory and cost calculator initialized during lifespan startup.
+- Traces flushed before tracer provider shutdown.
+- Shared HTTPX client closed during application shutdown.
+
+#### Verification
+
+- Metrics collector and registry isolation tests.
+- HTTP metrics middleware tests.
+- Provider metrics and streaming lifecycle tests.
+- LLM token usage, cost, and error classification tests.
+- OpenTelemetry span creation and exception tests.
+- HTTP-to-provider trace propagation tests.
+- Application lifecycle and dependency injection tests.
+- Metrics API endpoint tests.
+- Full test suite verification.
+- Ruff lint and formatting checks.
+
+**Current limitations:**
+
+- No production trace exporter is configured by default.
+- Prometheus scraping and dashboard deployment are not included.
+- Authentication and network access restrictions for `/metrics` must be configured at the deployment or infrastructure layer.
+
 
 ### Stage 11 — Database & Repository Layer
 
@@ -360,9 +440,9 @@ multi-provider-ai-backend/
 - Stage 7 — Structured Outputs & Response Validation: Completed
 - Stage 8 — Streaming Responses: Completed
 - Stage 9 — Token Usage & Cost Tracking: Completed
+- Stage 10 — Observability & Monitoring: Completed
 
 Upcoming stages:
 
-- Stage 10 — Observability & Monitoring
 - Stage 11 — Database & Repository Layer
 - Stage 12 — Production Readiness
