@@ -191,3 +191,64 @@ async def test_metrics_provider_preserves_provider_identity() -> None:
 
     assert provider.provider_name == original_provider.provider_name
     assert provider.model == original_provider.model
+
+
+@pytest.mark.asyncio
+async def test_generate_metrics_accumulate_multiple_requests() -> None:
+    metrics = MetricsCollector()
+    provider = MetricsLLMProvider(
+        provider=FakeProvider(),
+        metrics=metrics,
+    )
+
+    await provider.generate(create_request())
+    await provider.generate(create_request())
+
+    output = get_metrics_output(metrics)
+
+    assert (
+        'provider_requests_total{model="fake-model",provider="fake",status="success"} 2.0' in output
+    )
+    assert (
+        'provider_request_duration_seconds_count{model="fake-model",provider="fake"} 2.0' in output
+    )
+
+
+@pytest.mark.asyncio
+async def test_provider_metrics_separate_models() -> None:
+    metrics = MetricsCollector()
+
+    first_provider = MetricsLLMProvider(
+        provider=FakeProvider(model="model-a"),
+        metrics=metrics,
+    )
+    second_provider = MetricsLLMProvider(
+        provider=FakeProvider(model="model-b"),
+        metrics=metrics,
+    )
+
+    await first_provider.generate(create_request())
+    await second_provider.generate(create_request())
+
+    output = get_metrics_output(metrics)
+
+    assert 'provider_requests_total{model="model-a",provider="fake",status="success"} 1.0' in output
+    assert 'provider_requests_total{model="model-b",provider="fake",status="success"} 1.0' in output
+
+
+@pytest.mark.asyncio
+async def test_generate_records_duration_for_failed_request() -> None:
+    metrics = MetricsCollector()
+    provider = MetricsLLMProvider(
+        provider=FakeProvider(should_fail=True),
+        metrics=metrics,
+    )
+
+    with pytest.raises(RuntimeError, match="Provider failed"):
+        await provider.generate(create_request())
+
+    output = get_metrics_output(metrics)
+
+    assert (
+        'provider_request_duration_seconds_count{model="fake-model",provider="fake"} 1.0' in output
+    )
