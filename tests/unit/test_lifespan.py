@@ -94,3 +94,395 @@ async def test_lifespan_initializes_and_releases_application_resources(
 
     database_engine.dispose.assert_awaited_once()
     http_client.aclose.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_lifespan_releases_resources_when_trace_flush_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    settings = Settings(_env_file=None)
+
+    tracing = Mock()
+    tracing.get_tracer.return_value = Mock()
+    tracing.force_flush.side_effect = RuntimeError("Sensitive trace error")
+
+    http_client = Mock()
+    http_client.aclose = AsyncMock()
+
+    database_engine = Mock()
+    database_engine.dispose = AsyncMock()
+
+    monkeypatch.setattr(
+        "multi_provider_ai_backend.lifespan.configure_logging",
+        Mock(),
+    )
+    monkeypatch.setattr(
+        "multi_provider_ai_backend.lifespan.httpx.AsyncClient",
+        Mock(return_value=http_client),
+    )
+    monkeypatch.setattr(
+        "multi_provider_ai_backend.lifespan.create_database_engine",
+        Mock(return_value=database_engine),
+    )
+    monkeypatch.setattr(
+        "multi_provider_ai_backend.lifespan.create_session_factory",
+        Mock(),
+    )
+
+    app = SimpleNamespace(
+        state=SimpleNamespace(
+            settings=settings,
+            metrics=MetricsCollector(),
+            tracing=tracing,
+        ),
+    )
+
+    async with lifespan(app):
+        assert hasattr(app.state, "container")
+
+    assert not hasattr(app.state, "container")
+
+    tracing.force_flush.assert_called_once()
+    tracing.shutdown.assert_called_once()
+
+    database_engine.dispose.assert_awaited_once()
+    http_client.aclose.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_lifespan_closes_http_client_when_database_disposal_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    settings = Settings(_env_file=None)
+
+    tracing = Mock()
+    tracing.get_tracer.return_value = Mock()
+
+    http_client = Mock()
+    http_client.aclose = AsyncMock()
+
+    database_engine = Mock()
+    database_engine.dispose = AsyncMock(
+        side_effect=RuntimeError("Database disposal failed"),
+    )
+
+    monkeypatch.setattr(
+        "multi_provider_ai_backend.lifespan.configure_logging",
+        Mock(),
+    )
+    monkeypatch.setattr(
+        "multi_provider_ai_backend.lifespan.httpx.AsyncClient",
+        Mock(return_value=http_client),
+    )
+    monkeypatch.setattr(
+        "multi_provider_ai_backend.lifespan.create_database_engine",
+        Mock(return_value=database_engine),
+    )
+    monkeypatch.setattr(
+        "multi_provider_ai_backend.lifespan.create_session_factory",
+        Mock(),
+    )
+
+    app = SimpleNamespace(
+        state=SimpleNamespace(
+            settings=settings,
+            metrics=MetricsCollector(),
+            tracing=tracing,
+        ),
+    )
+
+    async with lifespan(app):
+        pass
+
+    tracing.shutdown.assert_called_once()
+    database_engine.dispose.assert_awaited_once()
+    http_client.aclose.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_lifespan_releases_database_when_tracing_shutdown_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    settings = Settings(_env_file=None)
+
+    tracing = Mock()
+    tracing.get_tracer.return_value = Mock()
+    tracing.shutdown.side_effect = RuntimeError("Tracing shutdown failed")
+
+    http_client = Mock()
+    http_client.aclose = AsyncMock()
+
+    database_engine = Mock()
+    database_engine.dispose = AsyncMock()
+
+    monkeypatch.setattr(
+        "multi_provider_ai_backend.lifespan.configure_logging",
+        Mock(),
+    )
+    monkeypatch.setattr(
+        "multi_provider_ai_backend.lifespan.httpx.AsyncClient",
+        Mock(return_value=http_client),
+    )
+    monkeypatch.setattr(
+        "multi_provider_ai_backend.lifespan.create_database_engine",
+        Mock(return_value=database_engine),
+    )
+    monkeypatch.setattr(
+        "multi_provider_ai_backend.lifespan.create_session_factory",
+        Mock(),
+    )
+
+    app = SimpleNamespace(
+        state=SimpleNamespace(
+            settings=settings,
+            metrics=MetricsCollector(),
+            tracing=tracing,
+        ),
+    )
+
+    async with lifespan(app):
+        pass
+
+    tracing.force_flush.assert_called_once()
+    tracing.shutdown.assert_called_once()
+    database_engine.dispose.assert_awaited_once()
+    http_client.aclose.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_lifespan_continues_when_http_client_shutdown_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    settings = Settings(_env_file=None)
+
+    tracing = Mock()
+    tracing.get_tracer.return_value = Mock()
+
+    http_client = Mock()
+    http_client.aclose = AsyncMock(
+        side_effect=RuntimeError("HTTP client shutdown failed"),
+    )
+
+    database_engine = Mock()
+    database_engine.dispose = AsyncMock()
+
+    monkeypatch.setattr(
+        "multi_provider_ai_backend.lifespan.configure_logging",
+        Mock(),
+    )
+    monkeypatch.setattr(
+        "multi_provider_ai_backend.lifespan.httpx.AsyncClient",
+        Mock(return_value=http_client),
+    )
+    monkeypatch.setattr(
+        "multi_provider_ai_backend.lifespan.create_database_engine",
+        Mock(return_value=database_engine),
+    )
+    monkeypatch.setattr(
+        "multi_provider_ai_backend.lifespan.create_session_factory",
+        Mock(),
+    )
+
+    app = SimpleNamespace(
+        state=SimpleNamespace(
+            settings=settings,
+            metrics=MetricsCollector(),
+            tracing=tracing,
+        ),
+    )
+
+    async with lifespan(app):
+        pass
+
+    tracing.shutdown.assert_called_once()
+    database_engine.dispose.assert_awaited_once()
+    http_client.aclose.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_lifespan_releases_resources_in_correct_order(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    settings = Settings(_env_file=None)
+    shutdown_events: list[str] = []
+
+    tracing = Mock()
+    tracing.get_tracer.return_value = Mock()
+
+    def force_flush() -> bool:
+        shutdown_events.append("tracing.force_flush")
+        return True
+
+    def tracing_shutdown() -> None:
+        shutdown_events.append("tracing.shutdown")
+
+    tracing.force_flush.side_effect = force_flush
+    tracing.shutdown.side_effect = tracing_shutdown
+
+    http_client = Mock()
+
+    async def close_http_client() -> None:
+        shutdown_events.append("http_client.aclose")
+
+    http_client.aclose = AsyncMock(side_effect=close_http_client)
+
+    database_engine = Mock()
+
+    async def dispose_database_engine() -> None:
+        shutdown_events.append("database_engine.dispose")
+
+    database_engine.dispose = AsyncMock(
+        side_effect=dispose_database_engine,
+    )
+
+    monkeypatch.setattr(
+        "multi_provider_ai_backend.lifespan.configure_logging",
+        Mock(),
+    )
+    monkeypatch.setattr(
+        "multi_provider_ai_backend.lifespan.httpx.AsyncClient",
+        Mock(return_value=http_client),
+    )
+    monkeypatch.setattr(
+        "multi_provider_ai_backend.lifespan.create_database_engine",
+        Mock(return_value=database_engine),
+    )
+    monkeypatch.setattr(
+        "multi_provider_ai_backend.lifespan.create_session_factory",
+        Mock(),
+    )
+
+    app = SimpleNamespace(
+        state=SimpleNamespace(
+            settings=settings,
+            metrics=MetricsCollector(),
+            tracing=tracing,
+        ),
+    )
+
+    async with lifespan(app):
+        assert hasattr(app.state, "container")
+
+    assert not hasattr(app.state, "container")
+
+    assert shutdown_events == [
+        "tracing.force_flush",
+        "tracing.shutdown",
+        "database_engine.dispose",
+        "http_client.aclose",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_lifespan_disposes_database_when_http_client_creation_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    settings = Settings(_env_file=None)
+
+    tracing = Mock()
+
+    database_engine = Mock()
+    database_engine.dispose = AsyncMock()
+
+    create_database_engine = Mock(return_value=database_engine)
+
+    monkeypatch.setattr(
+        "multi_provider_ai_backend.lifespan.configure_logging",
+        Mock(),
+    )
+    monkeypatch.setattr(
+        "multi_provider_ai_backend.lifespan.create_database_engine",
+        create_database_engine,
+    )
+    monkeypatch.setattr(
+        "multi_provider_ai_backend.lifespan.create_session_factory",
+        Mock(),
+    )
+    monkeypatch.setattr(
+        "multi_provider_ai_backend.lifespan.httpx.AsyncClient",
+        Mock(side_effect=RuntimeError("HTTP client creation failed")),
+    )
+
+    app = SimpleNamespace(
+        state=SimpleNamespace(
+            settings=settings,
+            metrics=MetricsCollector(),
+            tracing=tracing,
+        ),
+    )
+
+    with pytest.raises(
+        RuntimeError,
+        match="HTTP client creation failed",
+    ):
+        async with lifespan(app):
+            pass
+
+    create_database_engine.assert_called_once()
+    database_engine.dispose.assert_awaited_once()
+
+    tracing.force_flush.assert_called_once()
+    tracing.shutdown.assert_called_once()
+
+    assert not hasattr(app.state, "container")
+
+
+@pytest.mark.asyncio
+async def test_lifespan_disposes_database_when_session_factory_creation_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    settings = Settings(_env_file=None)
+
+    tracing = Mock()
+
+    database_engine = Mock()
+    database_engine.dispose = AsyncMock()
+
+    create_database_engine = Mock(return_value=database_engine)
+    create_session_factory = Mock(
+        side_effect=RuntimeError("Session factory creation failed"),
+    )
+    create_http_client = Mock()
+
+    monkeypatch.setattr(
+        "multi_provider_ai_backend.lifespan.configure_logging",
+        Mock(),
+    )
+    monkeypatch.setattr(
+        "multi_provider_ai_backend.lifespan.create_database_engine",
+        create_database_engine,
+    )
+    monkeypatch.setattr(
+        "multi_provider_ai_backend.lifespan.create_session_factory",
+        create_session_factory,
+    )
+    monkeypatch.setattr(
+        "multi_provider_ai_backend.lifespan.httpx.AsyncClient",
+        create_http_client,
+    )
+
+    app = SimpleNamespace(
+        state=SimpleNamespace(
+            settings=settings,
+            metrics=MetricsCollector(),
+            tracing=tracing,
+        ),
+    )
+
+    with pytest.raises(
+        RuntimeError,
+        match="Session factory creation failed",
+    ):
+        async with lifespan(app):
+            pass
+
+    create_database_engine.assert_called_once()
+    create_session_factory.assert_called_once_with(database_engine)
+
+    database_engine.dispose.assert_awaited_once()
+    create_http_client.assert_not_called()
+
+    tracing.force_flush.assert_called_once()
+    tracing.shutdown.assert_called_once()
+
+    assert not hasattr(app.state, "container")

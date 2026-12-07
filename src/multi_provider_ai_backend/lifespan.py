@@ -31,25 +31,32 @@ logger = logging.getLogger(__name__)
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings = app.state.settings
+
     configure_logging(settings.log_level)
-    database_engine = create_database_engine(
-        database_url=settings.database_url.get_secret_value(),
-        echo=settings.database_echo,
-    )
-    session_factory = create_session_factory(database_engine)
 
-    timeout_policy = TimeoutPolicy(
-        connect=settings.provider_connect_timeout,
-        read=settings.provider_read_timeout,
-        write=settings.provider_write_timeout,
-        pool=settings.provider_pool_timeout,
-    )
-
-    http_client = httpx.AsyncClient(
-        timeout=timeout_policy.to_httpx_timeout(),
-    )
+    database_engine = None
+    http_client = None
+    tracing = getattr(app.state, "tracing", None)
 
     try:
+        database_engine = create_database_engine(
+            database_url=settings.database_url.get_secret_value(),
+            echo=settings.database_echo,
+        )
+
+        session_factory = create_session_factory(database_engine)
+
+        timeout_policy = TimeoutPolicy(
+            connect=settings.provider_connect_timeout,
+            read=settings.provider_read_timeout,
+            write=settings.provider_write_timeout,
+            pool=settings.provider_pool_timeout,
+        )
+
+        http_client = httpx.AsyncClient(
+            timeout=timeout_policy.to_httpx_timeout(),
+        )
+
         provider_registry = ProviderRegistry()
 
         provider_registry.register(
@@ -77,7 +84,6 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         )
 
         metrics = app.state.metrics
-        tracing = app.state.tracing
 
         tracer = tracing.get_tracer(
             "multi_provider_ai_backend.providers",
@@ -130,13 +136,46 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         if hasattr(app.state, "container"):
             del app.state.container
 
-        tracing = getattr(app.state, "tracing", None)
-
         if tracing is not None:
-            tracing.force_flush()
-            tracing.shutdown()
+            try:
+                flush_succeeded = tracing.force_flush()
 
-        await database_engine.dispose()
-        await http_client.aclose()
+                if not flush_succeeded:
+                    logger.warning("OpenTelemetry force flush did not complete successfully")
 
-        logger.info("Application shutdown started")
+            except Exception as exc:
+                logger.error(
+                    "OpenTelemetry force flush failed",
+                    extra={"error_type": type(exc).__name__},
+                )
+
+            try:
+                tracing.shutdown()
+
+            except Exception as exc:
+                logger.error(
+                    "OpenTelemetry shutdown failed",
+                    extra={"error_type": type(exc).__name__},
+                )
+
+        if database_engine is not None:
+            try:
+                await database_engine.dispose()
+
+            except Exception as exc:
+                logger.error(
+                    "Database engine disposal failed",
+                    extra={"error_type": type(exc).__name__},
+                )
+
+        if http_client is not None:
+            try:
+                await http_client.aclose()
+
+            except Exception as exc:
+                logger.error(
+                    "HTTP client shutdown failed",
+                    extra={"error_type": type(exc).__name__},
+                )
+
+        logger.info("Application shutdown completed")
