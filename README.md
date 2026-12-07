@@ -1,21 +1,31 @@
 # Multi-Provider AI Backend Starter
 
-A modular FastAPI backend designed to provide a provider-independent foundation for AI-powered applications.
+A modular, provider-independent FastAPI backend designed to provide a production-oriented foundation for AI-powered applications.
 
 The project currently supports Gemini and Coarena through separate provider adapters. Coarena exposes an OpenAI-compatible API; this project does not use the official OpenAI API directly.
 
+The architecture focuses on separation of concerns, dependency injection, provider independence, reliability, observability, database integration, and testability.
+
 ## Tech Stack
 
-- Python 3.12+
+- Python 3.11+
 - FastAPI
 - Pydantic v2
 - Pydantic Settings
 - HTTPX
+- SQLAlchemy 2.x
+- PostgreSQL
+- asyncpg
+- Alembic
 - Pytest
 - pytest-asyncio
 - Ruff
 - pre-commit
 - uv
+- Docker
+- Docker Compose
+- Prometheus Client
+- OpenTelemetry
 
 ## Implemented Features
 
@@ -132,7 +142,7 @@ The project currently supports Gemini and Coarena through separate provider adap
 - Configurable consecutive failure threshold
 - Configurable recovery timeout
 - Single half-open probe protection
-- Async-safe state transitions with asyncio.Lock
+- Async-safe state transitions with `asyncio.Lock`
 - Independent circuit breakers per provider
 - CircuitBreakerRegistry
 - Dedicated circuit-open application exception
@@ -297,57 +307,52 @@ The project currently supports Gemini and Coarena through separate provider adap
 - Full test suite verification
 - Ruff lint and formatting checks
 
-
 ### Stage 10 — Observability & Monitoring
-
-Implemented.
 
 #### Observability Architecture
 
-- Application-level `MetricsCollector` and `TracingManager`.
-- Independent Prometheus `CollectorRegistry` for each application instance.
-- Application container manages shared observability dependencies.
-- Provider instrumentation is integrated through provider decorators.
-- Chat services receive tracing and metrics dependencies through dependency injection.
+- Application-level `MetricsCollector` and `TracingManager`
+- Independent Prometheus `CollectorRegistry` for each application instance
+- Application container manages shared observability dependencies
+- Provider instrumentation is integrated through provider decorators
+- Chat services receive tracing and metrics dependencies through dependency injection
 
 #### HTTP Metrics
 
-- Total HTTP requests by method, route, and status code.
-- HTTP request duration histogram.
-- Metrics middleware records requests, including failed requests.
-- Non-HTTP ASGI scopes are ignored.
+- Total HTTP requests by method, route, and status code
+- HTTP request duration histogram
+- Metrics middleware records requests, including failed requests
+- Non-HTTP ASGI scopes are ignored
 
 #### LLM and Provider Metrics
 
-- Total provider requests by provider, model, and status.
-- Provider request duration.
-- Total input and output tokens.
-- Estimated LLM cost in USD.
-- LLM errors classified by error type.
-- Streaming request outcomes: success, error, and early close.
-- Streaming duration and content chunk counts.
-- Early stream closure tracking.
+- Total provider requests by provider, model, and status
+- Provider request duration
+- Total input and output tokens
+- Estimated LLM cost in USD
+- LLM errors classified by error type
+- Streaming request outcomes: success, error, and early close
+- Streaming duration and content chunk counts
+- Early stream closure tracking
 
 #### Distributed Tracing
 
-- OpenTelemetry SDK integration.
-- Independent `TracerProvider` per application instance.
-- Configurable service name through `APP_TRACING_SERVICE_NAME`.
-- FastAPI server request instrumentation.
-- Provider-level spans and exception recording.
-- Trace context propagation across HTTP, chat services, and providers.
-- Streaming trace lifecycle and error tracking.
-- Explicit trace flushing and shutdown during application cleanup.
+- OpenTelemetry SDK integration
+- Independent `TracerProvider` per application instance
+- Configurable service name through `APP_TRACING_SERVICE_NAME`
+- FastAPI server request instrumentation
+- Provider-level spans and exception recording
+- Trace context propagation across HTTP, chat services, and providers
+- Streaming trace lifecycle and error tracking
+- Explicit trace flushing and shutdown during application cleanup
 
 #### Metrics Endpoint
 
-- `GET /metrics` exposes Prometheus-compatible metrics.
-- Endpoint is excluded from the OpenAPI schema.
-- Each application exposes metrics from its own registry.
+- `GET /metrics` exposes Prometheus-compatible metrics
+- Endpoint is excluded from the OpenAPI schema
+- Each application exposes metrics from its own registry
 
 #### Configuration
-
-Observability-related configuration:
 
 | Environment Variable | Default | Description |
 |---|---|---|
@@ -355,24 +360,24 @@ Observability-related configuration:
 
 #### Resource Lifecycle
 
-- Shared HTTPX client initialized during application startup.
-- Metrics and tracing instances created at application construction.
-- Provider factory and cost calculator initialized during lifespan startup.
-- Traces flushed before tracer provider shutdown.
-- Shared HTTPX client closed during application shutdown.
+- Shared HTTPX client initialized during application startup
+- Metrics and tracing instances created at application construction
+- Provider factory and cost calculator initialized during lifespan startup
+- Traces flushed before tracer provider shutdown
+- Shared HTTPX client closed during application shutdown
 
 #### Verification
 
-- Metrics collector and registry isolation tests.
-- HTTP metrics middleware tests.
-- Provider metrics and streaming lifecycle tests.
-- LLM token usage, cost, and error classification tests.
-- OpenTelemetry span creation and exception tests.
-- HTTP-to-provider trace propagation tests.
-- Application lifecycle and dependency injection tests.
-- Metrics API endpoint tests.
-- Full test suite verification.
-- Ruff lint and formatting checks.
+- Metrics collector and registry isolation tests
+- HTTP metrics middleware tests
+- Provider metrics and streaming lifecycle tests
+- LLM token usage, cost, and error classification tests
+- OpenTelemetry span creation and exception tests
+- HTTP-to-provider trace propagation tests
+- Application lifecycle and dependency injection tests
+- Metrics API endpoint tests
+- Full test suite verification
+- Ruff lint and formatting checks
 
 **Current limitations:**
 
@@ -380,19 +385,245 @@ Observability-related configuration:
 - Prometheus scraping and dashboard deployment are not included.
 - Authentication and network access restrictions for `/metrics` must be configured at the deployment or infrastructure layer.
 
-
 ### Stage 11 — Database & Repository Layer
 
-Upcoming.
+#### Database Architecture
 
-### Stage 12 — Production Readiness
+- Asynchronous PostgreSQL integration using SQLAlchemy 2.x
+- `asyncpg` database driver
+- Async database engine and session factory
+- Application-level database configuration using Pydantic Settings
+- Database engine lifecycle management through FastAPI lifespan
+- Connection health checking with `pool_pre_ping`
+- Independent `AsyncSession` instances per request
+- Shared database engine and session factory through ApplicationContainer
 
-Upcoming.
+#### Database Models
+
+- Shared declarative Base
+- Centralized SQLAlchemy metadata naming conventions
+- Reusable timestamp mixin
+- UsageRecord model
+- Request ID uniqueness constraint
+- Token count and estimated cost validation constraints
+- Nullable cached token and estimated cost fields
+- Server-side timestamp defaults
+
+#### Repository Pattern
+
+- UsageRepository implementation
+- Asynchronous database operations
+- Usage record creation and retrieval
+- Explicit session flushing
+- Repository methods do not commit transactions
+- Repository dependency injection using FastAPI dependencies
+- Request-scoped repository and session lifecycle
+
+#### Transaction Management
+
+- Explicit transaction context manager
+- Transaction boundaries controlled outside repositories
+- Automatic commit on successful transaction completion
+- Automatic rollback when an exception occurs
+- Integration tests for commit and rollback behavior
+
+#### Usage Tracking Integration
+
+- UsageService for database persistence
+- Usage recording after normal chat completions
+- Usage recording after streaming usage events
+- Request ID association through request context
+- Failure-isolated usage persistence
+- Database persistence failures do not replace successful AI responses
+
+#### Database Testing
+
+- Dedicated PostgreSQL test database
+- Docker Compose PostgreSQL test service
+- Async SQLAlchemy integration test fixtures
+- Isolated database transactions for integration tests
+- Repository integration tests
+- Transaction integration tests
+- Database constraint validation tests
+
+#### Database Migrations
+
+- Alembic asynchronous migration environment
+- SQLAlchemy model metadata integration
+- Automatic migration generation
+- Initial `usage_records` migration
+- Upgrade and downgrade support
+- Schema consistency verification using `alembic check`
+
+#### Verification
+
+- PostgreSQL integration tests
+- Database repository and transaction tests
+- Database constraint tests
+- Migration upgrade and downgrade verification
+- Alembic schema consistency checks
+- Ruff lint and formatting checks
+
+## Database Setup
+
+The project uses PostgreSQL with SQLAlchemy 2.x asynchronous sessions and `asyncpg`.
+
+### Configuration
+
+Configure the database connection through environment variables:
+
+| Environment Variable | Default | Description |
+|---|---|---|
+| `APP_DATABASE_URL` | `postgresql+asyncpg://postgres:postgres@localhost:5432/multi_provider_ai_backend` | PostgreSQL connection URL |
+| `APP_DATABASE_ECHO` | `false` | Enable SQLAlchemy SQL logging |
+
+The database URL uses the `postgresql+asyncpg` driver.
+
+Example configuration:
+
+```dotenv
+APP_DATABASE_URL=postgresql+asyncpg://postgres:postgres@localhost:5432/multi_provider_ai_backend
+APP_DATABASE_ECHO=false
+```
+
+### Database Migrations
+
+Alembic manages database schema migrations.
+
+Generate a migration after changing SQLAlchemy models:
+
+```bash
+uv run alembic revision --autogenerate -m "describe schema change"
+```
+
+Review the generated migration file before applying it.
+
+Apply all pending migrations:
+
+```bash
+uv run alembic upgrade head
+```
+
+Check the current migration revision:
+
+```bash
+uv run alembic current
+```
+
+List available migration heads:
+
+```bash
+uv run alembic heads
+```
+
+Check for schema differences between SQLAlchemy models and the database:
+
+```bash
+uv run alembic check
+```
+
+Roll back the latest migration:
+
+```bash
+uv run alembic downgrade -1
+```
+
+Roll back all migrations:
+
+```bash
+uv run alembic downgrade base
+```
+
+**Important:**
+
+- Always review autogenerated migration files before applying them.
+- Alembic autogeneration does not guarantee that every schema change is detected correctly.
+- Configure `APP_DATABASE_URL` before running migration commands.
+- Never point migration commands at a production database without reviewing the migration and following the deployment procedure.
+
+### Integration Test Database
+
+A dedicated PostgreSQL database for integration tests is provided through Docker Compose.
+
+Start the test database:
+
+```bash
+sudo docker compose up -d test-db
+```
+
+Check database readiness:
+
+```bash
+sudo docker compose exec test-db \
+  pg_isready -U test_user -d multi_provider_ai_backend_test
+```
+
+Configure the integration test database URL:
+
+```bash
+export TEST_DATABASE_URL="postgresql+asyncpg://test_user:test_password@localhost:55432/multi_provider_ai_backend_test"
+```
+
+Run integration tests:
+
+```bash
+uv run pytest tests/integration -q
+```
+
+Run the complete test suite:
+
+```bash
+uv run pytest -q
+```
+
+Integration tests create and drop their test schema. They use isolated transactions to prevent test data from persisting between test cases.
+
+**Important:** Do not point `TEST_DATABASE_URL` at a development or production database.
+
+### Separate Migration Test Database
+
+A separate database can be used to verify Alembic migrations without interfering with the integration test database.
+
+Create the database:
+
+```bash
+sudo docker compose exec test-db \
+  psql -U test_user -d postgres \
+  -c "CREATE DATABASE multi_provider_ai_backend_migrations_test;"
+```
+
+Configure its connection URL:
+
+```bash
+export MIGRATION_DATABASE_URL="postgresql+asyncpg://test_user:test_password@localhost:55432/multi_provider_ai_backend_migrations_test"
+```
+
+Run migration commands against this database:
+
+```bash
+APP_DATABASE_URL="$MIGRATION_DATABASE_URL" uv run alembic upgrade head
+APP_DATABASE_URL="$MIGRATION_DATABASE_URL" uv run alembic current
+APP_DATABASE_URL="$MIGRATION_DATABASE_URL" uv run alembic check
+```
+
+Test migration rollback and reapplication:
+
+```bash
+APP_DATABASE_URL="$MIGRATION_DATABASE_URL" uv run alembic downgrade base
+APP_DATABASE_URL="$MIGRATION_DATABASE_URL" uv run alembic upgrade head
+```
+
+This database is intended for migration verification, not application integration tests.
 
 ## Project Structure
 
 ```text
 multi-provider-ai-backend/
+├── migrations/
+│   ├── versions/
+│   │   └── edbcf1e19a86_create_usage_records_table.py
+│   ├── env.py
+│   └── script.py.mako
 ├── src/
 │   └── multi_provider_ai_backend/
 │       ├── api/
@@ -400,32 +631,101 @@ multi-provider-ai-backend/
 │       ├── core/
 │       ├── schemas/
 │       ├── dependencies/
+│       │   ├── container.py
+│       │   ├── chat.py
+│       │   ├── streaming.py
+│       │   └── repositories.py
 │       ├── providers/
 │       │   ├── gemini/
 │       │   ├── coarena/
 │       │   ├── base.py
+│       │   ├── factory.py
 │       │   ├── models.py
 │       │   └── sse.py
 │       ├── services/
+│       │   ├── chat.py
+│       │   ├── streaming.py
+│       │   ├── cost.py
+│       │   └── usage.py
 │       ├── prompts/
 │       │   └── templates/
 │       ├── resilience/
 │       ├── middleware/
 │       ├── observability/
 │       ├── db/
+│       │   ├── base.py
+│       │   ├── engine.py
+│       │   ├── mixins.py
+│       │   ├── session.py
+│       │   └── transaction.py
+│       ├── models/
+│       │   └── usage.py
 │       └── repositories/
+│           └── usage.py
 ├── tests/
 │   ├── unit/
 │   ├── integration/
+│   │   ├── conftest.py
+│   │   ├── test_usage_repository.py
+│   │   ├── test_database_transactions.py
+│   │   └── test_database_constraints.py
 │   └── api/
 ├── .github/
 │   └── workflows/
 ├── .env.example
 ├── .gitignore
 ├── .pre-commit-config.yaml
+├── alembic.ini
+├── compose.yaml
 ├── pyproject.toml
 ├── uv.lock
 └── README.md
+```
+
+## Development Workflow
+
+Install dependencies:
+
+```bash
+uv sync --all-groups
+```
+
+Create a local environment file:
+
+```bash
+cp .env.example .env
+```
+
+Run the application using the project's configured ASGI application entry point.
+
+Run tests:
+
+```bash
+uv run pytest -q
+```
+
+Run Ruff lint checks:
+
+```bash
+uv run ruff check .
+```
+
+Run Ruff formatting checks:
+
+```bash
+uv run ruff format --check .
+```
+
+Apply Ruff formatting:
+
+```bash
+uv run ruff format .
+```
+
+Run pre-commit hooks:
+
+```bash
+uv run pre-commit run --all-files
 ```
 
 ## Project Status
@@ -441,8 +741,20 @@ multi-provider-ai-backend/
 - Stage 8 — Streaming Responses: Completed
 - Stage 9 — Token Usage & Cost Tracking: Completed
 - Stage 10 — Observability & Monitoring: Completed
+- Stage 11 — Database & Repository Layer: Completed
 
-Upcoming stages:
+### Upcoming Stages
 
-- Stage 11 — Database & Repository Layer
 - Stage 12 — Production Readiness
+
+## Current Limitations
+
+- No production trace exporter is configured by default.
+- Prometheus scraping and dashboard deployment are not included.
+- Authentication and authorization are not yet implemented.
+- Production deployment configuration and CI/CD hardening are planned for a future stage.
+- Database backup, restore, and operational maintenance procedures are not included yet.
+
+## License
+
+This project is currently under development. Add an appropriate license before distributing or reusing it publicly.
