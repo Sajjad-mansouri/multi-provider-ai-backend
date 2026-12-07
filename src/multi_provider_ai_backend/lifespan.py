@@ -18,6 +18,8 @@ from multi_provider_ai_backend.resilience.circuit_breaker_registry import (
     CircuitBreakerRegistry,
 )
 from multi_provider_ai_backend.resilience.timeout import TimeoutPolicy
+from multi_provider_ai_backend.services.cost import CostCalculator
+from multi_provider_ai_backend.services.pricing import PricingRegistry
 
 logger = logging.getLogger(__name__)
 
@@ -65,20 +67,24 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             ),
         )
 
-        tracing_manager = getattr(app.state, "tracing", None)
-        tracer = (
-            tracing_manager.get_tracer(
-                "multi_provider_ai_backend.providers",
-            )
-            if tracing_manager is not None
-            else None
+        metrics = app.state.metrics
+        tracing = app.state.tracing
+
+        tracer = tracing.get_tracer(
+            "multi_provider_ai_backend.providers",
         )
 
         provider_factory = ProviderFactory(
             settings=settings,
             registry=provider_registry,
-            metrics=getattr(app.state, "metrics", None),
+            metrics=metrics,
             tracer=tracer,
+        )
+
+        pricing_registry = PricingRegistry.from_settings(settings)
+
+        cost_calculator = CostCalculator(
+            pricing_registry=pricing_registry,
         )
 
         circuit_breaker_policy = CircuitBreakerPolicy(
@@ -94,6 +100,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         container = ApplicationContainer(
             settings=settings,
             provider_factory=provider_factory,
+            metrics=metrics,
+            tracing=tracing,
+            cost_calculator=cost_calculator,
             circuit_breaker_registry=circuit_breaker_registry,
         )
 

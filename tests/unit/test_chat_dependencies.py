@@ -1,8 +1,6 @@
 from types import SimpleNamespace
 from unittest.mock import Mock
 
-from starlette.requests import Request
-
 from multi_provider_ai_backend.dependencies.chat import get_chat_service
 from multi_provider_ai_backend.prompts.builder import PromptBuilder
 from multi_provider_ai_backend.providers.factory import ProviderFactory
@@ -10,30 +8,15 @@ from multi_provider_ai_backend.services.chat import ChatService
 from multi_provider_ai_backend.services.cost import CostCalculator
 
 
-def create_test_request() -> Request:
+def create_test_container() -> SimpleNamespace:
     tracing_manager = SimpleNamespace(
-        get_tracer=lambda instrumentation_name: None,
+        get_tracer=Mock(return_value=None),
     )
 
-    app = SimpleNamespace(
-        state=SimpleNamespace(
-            tracing=tracing_manager,
-        ),
+    return SimpleNamespace(
+        tracing=tracing_manager,
+        metrics=Mock(),
     )
-
-    scope = {
-        "type": "http",
-        "method": "POST",
-        "path": "/chat/completions",
-        "headers": [],
-        "query_string": b"",
-        "server": ("testserver", 80),
-        "client": ("testclient", 50000),
-        "scheme": "http",
-        "app": app,
-    }
-
-    return Request(scope)
 
 
 def test_get_chat_service_injects_dependencies() -> None:
@@ -44,9 +27,10 @@ def test_get_chat_service_injects_dependencies() -> None:
 
     circuit_breaker_registry = Mock()
     cost_calculator = Mock(spec=CostCalculator)
+    container = create_test_container()
 
     service = get_chat_service(
-        request=create_test_request(),
+        container=container,
         provider_factory=provider_factory,
         circuit_breaker_registry=circuit_breaker_registry,
         cost_calculator=cost_calculator,
@@ -59,6 +43,11 @@ def test_get_chat_service_injects_dependencies() -> None:
     assert isinstance(service.prompt_builder, PromptBuilder)
 
     assert service.fallback_executor.enabled is True
+    assert service.metrics is container.metrics
+
+    container.tracing.get_tracer.assert_called_once_with(
+        "multi_provider_ai_backend.services.chat",
+    )
 
 
 def test_get_chat_service_respects_disabled_fallback() -> None:
@@ -68,7 +57,7 @@ def test_get_chat_service_respects_disabled_fallback() -> None:
     )
 
     service = get_chat_service(
-        request=create_test_request(),
+        container=create_test_container(),
         provider_factory=provider_factory,
         circuit_breaker_registry=Mock(),
         cost_calculator=Mock(spec=CostCalculator),
@@ -84,7 +73,7 @@ def test_get_chat_service_creates_new_prompt_builder() -> None:
     )
 
     dependencies = {
-        "request": create_test_request(),
+        "container": create_test_container(),
         "provider_factory": provider_factory,
         "circuit_breaker_registry": Mock(),
         "cost_calculator": Mock(spec=CostCalculator),
