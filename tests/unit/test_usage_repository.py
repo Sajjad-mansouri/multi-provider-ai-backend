@@ -38,6 +38,7 @@ async def test_create_adds_usage_record_and_flushes(
         total_tokens=150,
         estimated_cost=Decimal("0.00150000"),
         status="succeeded",
+        cached_input_tokens=20,
     )
 
     assert isinstance(record, UsageRecord)
@@ -49,7 +50,7 @@ async def test_create_adds_usage_record_and_flushes(
     assert record.total_tokens == 150
     assert record.estimated_cost == Decimal("0.00150000")
     assert record.status == "succeeded"
-
+    assert record.cached_input_tokens == 20
     session.add.assert_called_once_with(record)
     session.flush.assert_awaited_once()
     session.commit.assert_not_awaited()
@@ -174,3 +175,23 @@ async def test_get_by_id_filters_by_primary_key(
     assert condition.left.name == "id"
     assert condition.left.table.name == "usage_records"
     assert condition.right.value == 42
+
+
+@pytest.mark.asyncio
+async def test_create_supports_unknown_cached_tokens_and_cost(
+    repository: UsageRepository,
+) -> None:
+    record = await repository.create(
+        request_id="req-unknown-cost",
+        provider="openai",
+        model="gpt-4.1",
+        input_tokens=100,
+        output_tokens=50,
+        total_tokens=150,
+        cached_input_tokens=None,
+        estimated_cost=None,
+        status="succeeded",
+    )
+
+    assert record.cached_input_tokens is None
+    assert record.estimated_cost is None

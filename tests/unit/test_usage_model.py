@@ -1,5 +1,3 @@
-from decimal import Decimal
-
 from sqlalchemy import CheckConstraint, UniqueConstraint, inspect
 
 from multi_provider_ai_backend.models import UsageRecord
@@ -20,6 +18,7 @@ def test_usage_record_columns() -> None:
         "input_tokens",
         "output_tokens",
         "total_tokens",
+        "cached_input_tokens",
         "estimated_cost",
         "status",
         "created_at",
@@ -71,8 +70,9 @@ def test_estimated_cost_uses_decimal_numeric_type() -> None:
 
     assert column.type.precision == 12
     assert column.type.scale == 8
-    assert column.default.arg == Decimal("0")
-    assert column.nullable is False
+    assert column.nullable is True
+    assert column.default is None
+    assert column.server_default is None
 
 
 def test_timestamp_columns_are_inherited() -> None:

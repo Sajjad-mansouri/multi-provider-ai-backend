@@ -19,7 +19,8 @@ class UsageRepository:
         input_tokens: int,
         output_tokens: int,
         total_tokens: int,
-        estimated_cost: Decimal,
+        cached_input_tokens: int | None,
+        estimated_cost: Decimal | None,
         status: str,
     ) -> UsageRecord:
         record = UsageRecord(
@@ -29,6 +30,7 @@ class UsageRepository:
             input_tokens=input_tokens,
             output_tokens=output_tokens,
             total_tokens=total_tokens,
+            cached_input_tokens=cached_input_tokens,
             estimated_cost=estimated_cost,
             status=status,
         )

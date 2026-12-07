@@ -24,7 +24,11 @@ class UsageRecord(TimestampMixin, Base):
             name="total_tokens_non_negative",
         ),
         CheckConstraint(
-            "estimated_cost >= 0",
+            "cached_input_tokens IS NULL OR cached_input_tokens >= 0",
+            name="cached_input_tokens_non_negative",
+        ),
+        CheckConstraint(
+            "estimated_cost IS NULL OR estimated_cost >= 0",
             name="estimated_cost_non_negative",
         ),
         CheckConstraint(
@@ -75,11 +79,14 @@ class UsageRecord(TimestampMixin, Base):
         server_default=text("0"),
     )
 
-    estimated_cost: Mapped[Decimal] = mapped_column(
+    cached_input_tokens: Mapped[int | None] = mapped_column(
+        Integer,
+        nullable=True,
+    )
+
+    estimated_cost: Mapped[Decimal | None] = mapped_column(
         Numeric(12, 8),
-        nullable=False,
-        default=Decimal("0"),
-        server_default=text("0"),
+        nullable=True,
     )
 
     status: Mapped[str] = mapped_column(

@@ -4,6 +4,7 @@ from fastapi.testclient import TestClient
 
 from multi_provider_ai_backend.core.config import Settings
 from multi_provider_ai_backend.dependencies.chat import get_chat_service
+from multi_provider_ai_backend.dependencies.usage import get_usage_service
 from multi_provider_ai_backend.main import create_app
 from multi_provider_ai_backend.providers.models import TokenUsage
 from multi_provider_ai_backend.schemas.chat import ChatCompletionInput
@@ -81,6 +82,26 @@ class FakeStructuredChatService:
                 "estimated_cost": None,
             },
         )()
+
+
+class FakeUsageService:
+    def __init__(self) -> None:
+        self.calls: list[dict] = []
+
+    async def record_usage_best_effort(
+        self,
+        **kwargs,
+    ) -> bool:
+        self.calls.append(kwargs)
+        return True
+
+
+class FakeFailingUsageService:
+    async def record_usage_best_effort(
+        self,
+        **kwargs,
+    ) -> bool:
+        return False
 
 
 def test_chat_completion_endpoint_returns_response() -> None:
@@ -259,7 +280,10 @@ def test_chat_completion_endpoint_rejects_unknown_response_format_fields() -> No
 def test_chat_completion_endpoint_returns_usage_and_cost() -> None:
     app = create_app(Settings(_env_file=None))
 
+    fake_usage_service = FakeUsageService()
+
     app.dependency_overrides[get_chat_service] = FakeChatServiceWithUsage
+    app.dependency_overrides[get_usage_service] = lambda: fake_usage_service
 
     with TestClient(app) as client:
         response = client.post(
@@ -288,6 +312,19 @@ def test_chat_completion_endpoint_returns_usage_and_cost() -> None:
         },
         "estimated_cost": "0.0003",
     }
+
+    assert len(fake_usage_service.calls) == 1
+
+    recorded_usage = fake_usage_service.calls[0]
+
+    assert recorded_usage["request_id"] == response.headers["x-request-id"]
+    assert recorded_usage["provider"] == "coarena"
+    assert recorded_usage["model"] == "gpt-6-luna"
+    assert recorded_usage["input_tokens"] == 100
+    assert recorded_usage["output_tokens"] == 50
+    assert recorded_usage["total_tokens"] == 150
+    assert recorded_usage["cached_input_tokens"] is None
+    assert recorded_usage["estimated_cost"] == Decimal("0.0003")
 
 
 def test_structured_chat_endpoint_returns_usage_and_cost() -> None:
@@ -328,3 +365,30 @@ def test_structured_chat_endpoint_returns_usage_and_cost() -> None:
         },
         "estimated_cost": "0.0003",
     }
+
+
+def test_chat_completion_succeeds_when_usage_persistence_fails() -> None:
+    app = create_app(Settings(_env_file=None))
+
+    app.dependency_overrides[get_chat_service] = FakeChatServiceWithUsage
+    app.dependency_overrides[get_usage_service] = FakeFailingUsageService
+
+    with TestClient(app) as client:
+        response = client.post(
+            "/chat/completions",
+            json={
+                "messages": [
+                    {
+                        "role": "user",
+                        "content": "Hello",
+                    }
+                ],
+                "provider": "coarena",
+            },
+        )
+
+    assert response.status_code == 200
+    assert response.json()["content"] == "Hello from the fake chat service"
+    assert response.json()["provider"] == "coarena"
+    assert response.json()["usage"]["total_tokens"] == 150
+    assert response.json()["estimated_cost"] == "0.0003"

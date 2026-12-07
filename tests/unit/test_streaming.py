@@ -11,6 +11,7 @@ from multi_provider_ai_backend.core.exceptions import (
 from multi_provider_ai_backend.dependencies.streaming import (
     get_streaming_service,
 )
+from multi_provider_ai_backend.dependencies.usage import get_usage_service
 from multi_provider_ai_backend.providers.models import (
     ChatCompletionStreamChunk,
 )
@@ -63,12 +64,21 @@ class UnexpectedFailingStreamingService:
         yield
 
 
+class FakeUsageService:
+    async def record_usage_best_effort(
+        self,
+        **kwargs,
+    ) -> bool:
+        return True
+
+
 @pytest.fixture
 def app() -> FastAPI:
     application = FastAPI()
     application.include_router(router)
 
     application.dependency_overrides[get_streaming_service] = lambda: FakeStreamingService()
+    application.dependency_overrides[get_usage_service] = lambda: FakeUsageService()
 
     return application
 

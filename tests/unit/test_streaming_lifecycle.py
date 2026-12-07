@@ -8,10 +8,12 @@ from multi_provider_ai_backend.providers.models import (
     ChatCompletionRequest,
     ChatCompletionStreamChunk,
     ChatCompletionStreamEvent,
-    ChatCompletionStreamUsage,
     TokenUsage,
 )
-from multi_provider_ai_backend.schemas.chat import ChatCompletionInput
+from multi_provider_ai_backend.schemas.chat import (
+    ChatCompletionInput,
+    ChatCompletionStreamUsageOutput,
+)
 from multi_provider_ai_backend.services.streaming import StreamingService
 
 
@@ -53,6 +55,14 @@ class FakeProviderFactory:
 class FakePromptBuilder:
     def build(self, messages):
         return messages
+
+
+class FakeUsageService:
+    async def record_usage_best_effort(
+        self,
+        **kwargs,
+    ) -> bool:
+        return True
 
 
 @pytest.mark.asyncio
@@ -124,7 +134,9 @@ async def test_closing_sse_generator_closes_service_stream() -> None:
 
     event_stream = _stream_chat_events(
         streaming_service=streaming_service,
+        usage_service=FakeUsageService(),
         request=request,
+        request_id=None,
     )
 
     first_event = await anext(event_stream)
@@ -141,14 +153,14 @@ class UsageStreamingService:
     async def stream(
         self,
         request: ChatCompletionInput,
-    ) -> AsyncIterator[ChatCompletionStreamEvent]:
+    ) -> AsyncIterator[ChatCompletionStreamChunk | ChatCompletionStreamUsageOutput]:
         yield ChatCompletionStreamChunk(
             content="Hello",
             provider="gemini",
             model="gemini-test",
         )
 
-        yield ChatCompletionStreamUsage(
+        yield ChatCompletionStreamUsageOutput(
             provider="gemini",
             model="gemini-test",
             usage=TokenUsage(
@@ -176,7 +188,9 @@ async def test_sse_stream_emits_usage_event() -> None:
         event
         async for event in _stream_chat_events(
             streaming_service=streaming_service,
+            usage_service=FakeUsageService(),
             request=request,
+            request_id=None,
         )
     ]
 
