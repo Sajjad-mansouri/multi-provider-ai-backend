@@ -2,7 +2,7 @@ from decimal import Decimal
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -29,7 +29,13 @@ class Settings(BaseSettings):
     ] = "development"
 
     debug: bool = False
-    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITITCAL"] = "INFO"
+    log_level: Literal[
+        "DEBUG",
+        "INFO",
+        "WARNING",
+        "ERROR",
+        "CRITICAL",
+    ] = "INFO"
 
     default_provider: Literal["gemini", "coarena"] = "gemini"
     provider_fallback_enabled: bool = True
@@ -38,7 +44,7 @@ class Settings(BaseSettings):
     gemini_model: str = Field(default="gemini-2.5-flash", min_length=1)
 
     coarena_api_key: SecretStr | None = None
-    coarena_model: str = "gpt-6-luna"
+    coarena_model: str = Field(default="gpt-4.1-mini", min_length=1)
 
     gemini_input_price_per_million: Decimal | None = Field(
         default=None,
@@ -109,6 +115,53 @@ class Settings(BaseSettings):
         ),
     )
     database_echo: bool = False
+    trusted_hosts: list[str] = Field(
+        default_factory=lambda: ["localhost", "127.0.0.1", "testserver"],
+        min_length=1,
+    )
+
+    cors_origins: list[str] = Field(
+        default_factory=list,
+    )
+
+    @model_validator(mode="after")
+    def validate_production_settings(self) -> "Settings":
+        if self.environment != "production":
+            return self
+
+        if self.debug:
+            raise ValueError("Debug mode must be disabled in production.")
+
+        if self.log_level == "DEBUG":
+            raise ValueError("DEBUG log level is not allowed in production.")
+
+        if self.database_echo:
+            raise ValueError("Database SQL echo must be disabled in production.")
+
+        if not self.trusted_hosts:
+            raise ValueError("At least one trusted host must be configured in production.")
+
+        if "*" in self.trusted_hosts:
+            raise ValueError("Wildcard trusted hosts are not allowed in production.")
+
+        if not self.cors_origins:
+            raise ValueError("At least one CORS origin must be configured in production.")
+
+        if "*" in self.cors_origins:
+            raise ValueError("Wildcard CORS origins are not allowed in production.")
+
+        provider_api_keys = {
+            "gemini": self.gemini_api_key,
+            "coarena": self.coarena_api_key,
+        }
+
+        if provider_api_keys[self.default_provider] is None:
+            raise ValueError(
+                f"An API key for the default provider "
+                f"'{self.default_provider}' is required in production."
+            )
+
+        return self
 
 
 @lru_cache(maxsize=1)

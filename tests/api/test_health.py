@@ -55,3 +55,82 @@ def test_application_container_is_removed_during_shutdown() -> None:
         assert hasattr(app.state, "container")
 
     assert not hasattr(app.state, "container")
+
+
+def test_trusted_host_middleware_allows_configured_host() -> None:
+    settings = Settings(
+        environment="testing",
+        trusted_hosts=["api.example.com"],
+        _env_file=None,
+    )
+
+    app = create_app(settings=settings)
+
+    with TestClient(app) as client:
+        response = client.get(
+            "/health",
+            headers={"Host": "api.example.com"},
+        )
+
+    assert response.status_code == 200
+
+
+def test_trusted_host_middleware_rejects_unconfigured_host() -> None:
+    settings = Settings(
+        environment="testing",
+        trusted_hosts=["api.example.com"],
+        _env_file=None,
+    )
+
+    app = create_app(settings=settings)
+
+    with TestClient(app) as client:
+        response = client.get(
+            "/health",
+            headers={"Host": "malicious.example.com"},
+        )
+
+    assert response.status_code == 400
+
+
+def test_cors_middleware_allows_configured_origin() -> None:
+    settings = Settings(
+        environment="testing",
+        cors_origins=["https://app.example.com"],
+        _env_file=None,
+    )
+
+    app = create_app(settings=settings)
+
+    with TestClient(app) as client:
+        response = client.get(
+            "/health",
+            headers={
+                "Origin": "https://app.example.com",
+            },
+        )
+
+    assert response.status_code == 200
+    assert response.headers["access-control-allow-origin"] == "https://app.example.com"
+    assert response.headers["access-control-allow-credentials"] == "true"
+
+
+def test_cors_middleware_rejects_unconfigured_origin() -> None:
+    settings = Settings(
+        environment="testing",
+        cors_origins=["https://app.example.com"],
+        _env_file=None,
+    )
+
+    app = create_app(settings=settings)
+
+    with TestClient(app) as client:
+        response = client.get(
+            "/health",
+            headers={
+                "Origin": "https://malicious.example.com",
+            },
+        )
+
+    assert response.status_code == 200
+    assert "access-control-allow-origin" not in response.headers

@@ -1,5 +1,7 @@
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from multi_provider_ai_backend.api.router import api_router
 from multi_provider_ai_backend.core.config import Settings, get_settings
@@ -35,7 +37,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app.include_router(api_router)
     register_exception_handlers(app)
+    app.add_middleware(
+        TrustedHostMiddleware,
+        allowed_hosts=resolved_settings.trusted_hosts,
+    )
 
+    if resolved_settings.cors_origins:
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=resolved_settings.cors_origins,
+            allow_credentials=True,
+            allow_methods=["*"],
+            allow_headers=["*"],
+        )
     app.add_middleware(
         MetricsMiddleware,
         metrics=metrics,

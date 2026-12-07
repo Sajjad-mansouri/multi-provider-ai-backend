@@ -95,3 +95,101 @@ def test_provider_api_keys_are_secret_strings() -> None:
 
     assert isinstance(settings.gemini_api_key, SecretStr)
     assert "gemini-test-key" not in repr(settings.gemini_api_key)
+
+
+@pytest.mark.parametrize(
+    ("overrides", "expected_error"),
+    [
+        (
+            {"debug": True},
+            "Debug mode must be disabled in production.",
+        ),
+        (
+            {"log_level": "DEBUG"},
+            "DEBUG log level is not allowed in production.",
+        ),
+        (
+            {"default_provider": "gemini"},
+            "An API key for the default provider 'gemini' is required",
+        ),
+        (
+            {"default_provider": "coarena"},
+            "An API key for the default provider 'coarena' is required",
+        ),
+        (
+            {"database_echo": True},
+            "Database SQL echo must be disabled in production.",
+        ),
+    ],
+)
+def test_production_settings_reject_unsafe_configuration(
+    overrides: dict[str, object],
+    expected_error: str,
+) -> None:
+    base_settings: dict[str, object] = {
+        "environment": "production",
+        "gemini_api_key": "test-api-key",
+        "trusted_hosts": ["api.example.com"],
+        "cors_origins": ["https://app.example.com"],
+    }
+
+    if expected_error.startswith("An API key"):
+        base_settings.pop("gemini_api_key")
+
+    with pytest.raises(ValidationError, match=expected_error):
+        Settings(
+            **base_settings,
+            **overrides,
+            _env_file=None,
+        )
+
+
+@pytest.mark.parametrize(
+    ("provider", "api_key_field"),
+    [
+        ("gemini", "gemini_api_key"),
+        ("coarena", "coarena_api_key"),
+    ],
+)
+def test_production_settings_accept_valid_provider_configuration(
+    provider: str,
+    api_key_field: str,
+) -> None:
+    settings = Settings(
+        environment="production",
+        default_provider=provider,
+        **{api_key_field: "test-api-key"},
+        trusted_hosts=["api.example.com"],
+        cors_origins=["https://app.example.com"],
+        _env_file=None,
+    )
+
+    assert settings.environment == "production"
+    assert settings.default_provider == provider
+    assert settings.debug is False
+    assert settings.log_level == "INFO"
+    assert settings.database_echo is False
+    assert settings.trusted_hosts == ["api.example.com"]
+    assert settings.cors_origins == ["https://app.example.com"]
+
+
+def test_development_settings_allow_missing_provider_api_keys() -> None:
+    settings = Settings(
+        environment="development",
+        _env_file=None,
+    )
+
+    assert settings.gemini_api_key is None
+    assert settings.coarena_api_key is None
+
+
+def test_testing_settings_allow_debug_mode() -> None:
+    settings = Settings(
+        environment="testing",
+        debug=True,
+        log_level="DEBUG",
+        _env_file=None,
+    )
+
+    assert settings.debug is True
+    assert settings.log_level == "DEBUG"
