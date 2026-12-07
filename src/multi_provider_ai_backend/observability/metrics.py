@@ -1,6 +1,50 @@
+import math
 from decimal import Decimal
+from enum import StrEnum
 
 from prometheus_client import CollectorRegistry, Counter, Histogram
+
+from multi_provider_ai_backend.core.exceptions import (
+    CircuitBreakerOpenException,
+    ProviderAPIException,
+    ServiceUnavailableException,
+    StructuredOutputParsingException,
+    StructuredOutputValidationException,
+)
+
+
+class LLMErrorType(StrEnum):
+    PROVIDER_API_ERROR = "provider_api_error"
+    CIRCUIT_BREAKER_OPEN = "circuit_breaker_open"
+    SERVICE_UNAVAILABLE = "service_unavailable"
+    STRUCTURED_OUTPUT_PARSING_ERROR = "structured_output_parsing_error"
+    STRUCTURED_OUTPUT_VALIDATION_ERROR = "structured_output_validation_error"
+    UNEXPECTED_ERROR = "unexpected_error"
+
+
+class LLMStreamStatus(StrEnum):
+    SUCCESS = "success"
+    ERROR = "error"
+    EARLY_CLOSE = "early_close"
+
+
+def classify_llm_error(error: Exception) -> LLMErrorType:
+    if isinstance(error, CircuitBreakerOpenException):
+        return LLMErrorType.CIRCUIT_BREAKER_OPEN
+
+    if isinstance(error, ProviderAPIException):
+        return LLMErrorType.PROVIDER_API_ERROR
+
+    if isinstance(error, ServiceUnavailableException):
+        return LLMErrorType.SERVICE_UNAVAILABLE
+
+    if isinstance(error, StructuredOutputParsingException):
+        return LLMErrorType.STRUCTURED_OUTPUT_PARSING_ERROR
+
+    if isinstance(error, StructuredOutputValidationException):
+        return LLMErrorType.STRUCTURED_OUTPUT_VALIDATION_ERROR
+
+    return LLMErrorType.UNEXPECTED_ERROR
 
 
 class MetricsCollector:
@@ -55,6 +99,41 @@ class MetricsCollector:
         self.llm_estimated_cost_usd_total = Counter(
             name="llm_estimated_cost_usd",
             documentation="Total estimated LLM cost in USD.",
+            labelnames=("provider", "model"),
+            registry=self.registry,
+        )
+
+        self.llm_errors_total = Counter(
+            name="llm_errors",
+            documentation="Total number of LLM errors by provider, model, and error type.",
+            labelnames=("provider", "model", "error_type"),
+            registry=self.registry,
+        )
+
+        self.llm_stream_requests_total = Counter(
+            name="llm_stream_requests",
+            documentation="Total number of LLM streaming requests by outcome.",
+            labelnames=("provider", "model", "status"),
+            registry=self.registry,
+        )
+
+        self.llm_stream_duration_seconds = Histogram(
+            name="llm_stream_duration_seconds",
+            documentation="LLM streaming request duration in seconds.",
+            labelnames=("provider", "model", "status"),
+            registry=self.registry,
+        )
+
+        self.llm_stream_chunks_total = Counter(
+            name="llm_stream_chunks",
+            documentation="Total number of content chunks produced by LLM streams.",
+            labelnames=("provider", "model"),
+            registry=self.registry,
+        )
+
+        self.llm_stream_early_closes_total = Counter(
+            name="llm_stream_early_closes",
+            documentation="Total number of LLM streams closed before completion.",
             labelnames=("provider", "model"),
             registry=self.registry,
         )
@@ -126,3 +205,54 @@ class MetricsCollector:
             provider=provider,
             model=model,
         ).inc(float(estimated_cost))
+
+    def observe_llm_error(
+        self,
+        provider: str,
+        model: str,
+        error: Exception,
+    ) -> None:
+        error_type = classify_llm_error(error)
+
+        self.llm_errors_total.labels(
+            provider=provider,
+            model=model,
+            error_type=error_type.value,
+        ).inc()
+
+    def observe_llm_stream(
+        self,
+        provider: str,
+        model: str,
+        status: LLMStreamStatus,
+        duration: float,
+        chunks: int,
+    ) -> None:
+        if not isinstance(status, LLMStreamStatus):
+            raise ValueError("Invalid LLM stream status.")
+
+        if not math.isfinite(duration) or duration < 0:
+            raise ValueError("Stream duration must be finite and non-negative.")
+
+        if chunks < 0:
+            raise ValueError("Chunk count must be non-negative.")
+
+        labels = {
+            "provider": provider,
+            "model": model,
+        }
+
+        self.llm_stream_requests_total.labels(
+            **labels,
+            status=status.value,
+        ).inc()
+
+        self.llm_stream_duration_seconds.labels(
+            **labels,
+            status=status.value,
+        ).observe(duration)
+
+        self.llm_stream_chunks_total.labels(**labels).inc(chunks)
+
+        if status is LLMStreamStatus.EARLY_CLOSE:
+            self.llm_stream_early_closes_total.labels(**labels).inc()

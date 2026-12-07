@@ -2,6 +2,8 @@ from time import perf_counter
 
 from opentelemetry.trace import Status, StatusCode, Tracer
 
+from multi_provider_ai_backend.core.exceptions import CircuitBreakerOpenException
+from multi_provider_ai_backend.observability.metrics import MetricsCollector
 from multi_provider_ai_backend.prompts.builder import PromptBuilder
 from multi_provider_ai_backend.providers.factory import ProviderFactory
 from multi_provider_ai_backend.providers.models import (
@@ -38,6 +40,7 @@ class ChatService:
         json_output_parser: JSONOutputParser | None = None,
         cost_calculator: CostCalculator | None = None,
         tracer: Tracer | None = None,
+        metrics: MetricsCollector | None = None,
     ) -> None:
         self.provider_factory = provider_factory
         self.prompt_builder = prompt_builder
@@ -47,6 +50,7 @@ class ChatService:
         self.json_output_parser = json_output_parser or JSONOutputParser()
         self.cost_calculator = cost_calculator
         self.tracer = tracer
+        self.metrics = metrics
 
     async def complete(
         self,
@@ -143,7 +147,17 @@ class ChatService:
 
             circuit_breaker = self.circuit_breaker_registry.get(provider.provider_name)
 
-            return await circuit_breaker.execute(retry_operation)
+            try:
+                return await circuit_breaker.execute(retry_operation)
+
+            except CircuitBreakerOpenException as exc:
+                if self.metrics is not None:
+                    self.metrics.observe_llm_error(
+                        provider=provider.provider_name,
+                        model=provider.model,
+                        error=exc,
+                    )
+                raise
 
         provider_response = await self.fallback_executor.execute(
             primary_provider=primary_provider_name,
@@ -169,9 +183,18 @@ class ChatService:
                 estimated_cost=estimated_cost,
             )
 
-        parsed_content = self.json_output_parser.parse_object(
-            provider_response.content,
-        )
+        try:
+            parsed_content = self.json_output_parser.parse_object(
+                provider_response.content,
+            )
+        except Exception as exc:
+            if self.metrics is not None:
+                self.metrics.observe_llm_error(
+                    provider=provider_response.provider,
+                    model=provider_response.model,
+                    error=exc,
+                )
+            raise
 
         return StructuredChatCompletionOutput(
             content=parsed_content,

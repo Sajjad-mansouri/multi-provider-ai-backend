@@ -1,3 +1,4 @@
+import asyncio
 from collections.abc import AsyncIterator
 
 import pytest
@@ -18,20 +19,28 @@ class FakeProvider(BaseLLMProvider):
         self,
         model: str = "fake-model",
         should_fail: bool = False,
+        error: Exception | None = None,
     ) -> None:
         super().__init__(model=model)
         self.should_fail = should_fail
+        self.error = error
 
     @property
     def provider_name(self) -> str:
         return "fake"
 
+    def raise_error(self, message: str) -> None:
+        if self.error is not None:
+            raise self.error
+
+        if self.should_fail:
+            raise RuntimeError(message)
+
     async def generate(
         self,
         request: ChatCompletionRequest,
     ) -> ChatCompletionResponse:
-        if self.should_fail:
-            raise RuntimeError("Provider failed")
+        self.raise_error("Provider failed")
 
         return ChatCompletionResponse(
             content="Fake response",
@@ -43,8 +52,7 @@ class FakeProvider(BaseLLMProvider):
         self,
         request: ChatCompletionRequest,
     ) -> AsyncIterator[ChatCompletionStreamChunk]:
-        if self.should_fail:
-            raise RuntimeError("Stream failed")
+        self.raise_error("Stream failed")
 
         yield ChatCompletionStreamChunk(
             content="Hello",
@@ -98,6 +106,8 @@ async def test_generate_records_success_metrics() -> None:
         'provider_request_duration_seconds_count{model="fake-model",provider="fake"} 1.0' in output
     )
 
+    assert "llm_errors_total{" not in output
+
 
 @pytest.mark.asyncio
 async def test_generate_records_error_metrics() -> None:
@@ -114,6 +124,37 @@ async def test_generate_records_error_metrics() -> None:
 
     assert (
         'provider_requests_total{model="fake-model",provider="fake",status="error"} 1.0' in output
+    )
+
+    assert (
+        'llm_errors_total{error_type="unexpected_error",model="fake-model",provider="fake"} 1.0'
+        in output
+    )
+
+
+@pytest.mark.asyncio
+async def test_generate_records_provider_api_error_type() -> None:
+    from multi_provider_ai_backend.core.exceptions import ProviderAPIException
+
+    metrics = MetricsCollector()
+    error = ProviderAPIException(
+        provider="fake",
+        provider_status_code=500,
+    )
+
+    provider = MetricsLLMProvider(
+        provider=FakeProvider(error=error),
+        metrics=metrics,
+    )
+
+    with pytest.raises(ProviderAPIException):
+        await provider.generate(create_request())
+
+    output = get_metrics_output(metrics)
+
+    assert (
+        'llm_errors_total{error_type="provider_api_error",model="fake-model",provider="fake"} 1.0'
+        in output
     )
 
 
@@ -139,6 +180,8 @@ async def test_stream_records_success_metrics() -> None:
         'provider_request_duration_seconds_count{model="fake-model",provider="fake"} 1.0' in output
     )
 
+    assert "llm_errors_total{" not in output
+
 
 @pytest.mark.asyncio
 async def test_stream_records_error_metrics() -> None:
@@ -158,9 +201,14 @@ async def test_stream_records_error_metrics() -> None:
         'provider_requests_total{model="fake-model",provider="fake",status="error"} 1.0' in output
     )
 
+    assert (
+        'llm_errors_total{error_type="unexpected_error",model="fake-model",provider="fake"} 1.0'
+        in output
+    )
+
 
 @pytest.mark.asyncio
-async def test_stream_records_error_when_closed_early() -> None:
+async def test_stream_records_early_close_metrics() -> None:
     metrics = MetricsCollector()
     provider = MetricsLLMProvider(
         provider=FakeProvider(),
@@ -175,8 +223,66 @@ async def test_stream_records_error_when_closed_early() -> None:
     output = get_metrics_output(metrics)
 
     assert (
-        'provider_requests_total{model="fake-model",provider="fake",status="error"} 1.0' in output
+        'provider_requests_total{model="fake-model",provider="fake",status="early_close"} 1.0'
+        in output
     )
+
+    assert (
+        'llm_stream_requests_total{model="fake-model",provider="fake",status="early_close"} 1.0'
+        in output
+    )
+
+    assert 'llm_stream_early_closes_total{model="fake-model",provider="fake"} 1.0' in output
+
+    assert "llm_errors_total{" not in output
+
+
+@pytest.mark.asyncio
+async def test_stream_cancellation_does_not_record_llm_error() -> None:
+    started = asyncio.Event()
+    never_complete = asyncio.Event()
+
+    class BlockingProvider(FakeProvider):
+        async def stream(
+            self,
+            request: ChatCompletionRequest,
+        ) -> AsyncIterator[ChatCompletionStreamChunk]:
+            started.set()
+            await never_complete.wait()
+
+            yield ChatCompletionStreamChunk(
+                content="Unreachable",
+                provider=self.provider_name,
+                model=self.model,
+            )
+
+    metrics = MetricsCollector()
+    provider = MetricsLLMProvider(
+        provider=BlockingProvider(),
+        metrics=metrics,
+    )
+
+    async def consume_stream() -> None:
+        async for _ in provider.stream(create_request()):
+            pass
+
+    task = asyncio.create_task(consume_stream())
+
+    await started.wait()
+
+    task.cancel()
+
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+    output = get_metrics_output(metrics)
+
+    assert (
+        'provider_requests_total{model="fake-model",provider="fake",status="early_close"} 1.0'
+        in output
+    )
+
+    assert "llm_errors_total{" not in output
 
 
 @pytest.mark.asyncio
@@ -209,6 +315,7 @@ async def test_generate_metrics_accumulate_multiple_requests() -> None:
     assert (
         'provider_requests_total{model="fake-model",provider="fake",status="success"} 2.0' in output
     )
+
     assert (
         'provider_request_duration_seconds_count{model="fake-model",provider="fake"} 2.0' in output
     )
@@ -251,4 +358,70 @@ async def test_generate_records_duration_for_failed_request() -> None:
 
     assert (
         'provider_request_duration_seconds_count{model="fake-model",provider="fake"} 1.0' in output
+    )
+
+
+@pytest.mark.asyncio
+async def test_stream_counts_only_content_chunks() -> None:
+    metrics = MetricsCollector()
+    provider = MetricsLLMProvider(
+        provider=FakeProvider(),
+        metrics=metrics,
+    )
+
+    async for _ in provider.stream(create_request()):
+        pass
+
+    output = get_metrics_output(metrics)
+
+    assert 'llm_stream_chunks_total{model="fake-model",provider="fake"} 2.0' in output
+
+
+@pytest.mark.asyncio
+async def test_stream_records_streaming_success_metrics() -> None:
+    metrics = MetricsCollector()
+    provider = MetricsLLMProvider(
+        provider=FakeProvider(),
+        metrics=metrics,
+    )
+
+    async for _ in provider.stream(create_request()):
+        pass
+
+    output = get_metrics_output(metrics)
+
+    assert (
+        'llm_stream_requests_total{model="fake-model",provider="fake",status="success"} 1.0'
+        in output
+    )
+
+    assert (
+        'llm_stream_duration_seconds_count{model="fake-model",provider="fake",status="success"} 1.0'
+        in output
+    )
+
+    assert 'llm_stream_early_closes_total{model="fake-model",provider="fake"}' not in output
+
+
+@pytest.mark.asyncio
+async def test_stream_records_streaming_error_metrics() -> None:
+    metrics = MetricsCollector()
+    provider = MetricsLLMProvider(
+        provider=FakeProvider(should_fail=True),
+        metrics=metrics,
+    )
+
+    with pytest.raises(RuntimeError):
+        async for _ in provider.stream(create_request()):
+            pass
+
+    output = get_metrics_output(metrics)
+
+    assert (
+        'llm_stream_requests_total{model="fake-model",provider="fake",status="error"} 1.0' in output
+    )
+
+    assert (
+        'llm_stream_duration_seconds_count{model="fake-model",provider="fake",status="error"} 1.0'
+        in output
     )

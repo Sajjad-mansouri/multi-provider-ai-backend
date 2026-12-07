@@ -418,7 +418,7 @@ async def test_streaming_completion_records_provider_metrics() -> None:
 
 
 @pytest.mark.asyncio
-async def test_early_stream_close_records_provider_error_metrics() -> None:
+async def test_early_stream_close_records_provider_early_close_metrics() -> None:
     metrics = MetricsCollector()
     provider = FakeStreamingProvider(provider_name="gemini")
 
@@ -438,11 +438,21 @@ async def test_early_stream_close_records_provider_error_metrics() -> None:
     output = get_metrics_output(metrics)
 
     assert (
-        'provider_requests_total{model="fake-gemini-model",provider="gemini",status="error"} 1.0'
+        "provider_requests_total"
+        '{model="fake-gemini-model",provider="gemini",status="early_close"} 1.0'
     ) in output
 
     assert (
         'provider_request_duration_seconds_count{model="fake-gemini-model",provider="gemini"} 1.0'
+    ) in output
+
+    assert (
+        "llm_stream_requests_total"
+        '{model="fake-gemini-model",provider="gemini",status="early_close"} 1.0'
+    ) in output
+
+    assert (
+        'llm_stream_early_closes_total{model="fake-gemini-model",provider="gemini"} 1.0'
     ) in output
 
 

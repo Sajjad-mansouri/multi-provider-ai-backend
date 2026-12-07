@@ -7,6 +7,7 @@ from multi_provider_ai_backend.dependencies.container import (
 )
 from multi_provider_ai_backend.dependencies.cost import CostCalculatorDep
 from multi_provider_ai_backend.dependencies.providers import ProviderFactoryDep
+from multi_provider_ai_backend.observability.metrics import MetricsCollector
 from multi_provider_ai_backend.prompts.builder import PromptBuilder
 from multi_provider_ai_backend.resilience.fallback import (
     ProviderFallbackExecutor,
@@ -26,6 +27,12 @@ def get_chat_service(
         "multi_provider_ai_backend.services.chat",
     )
 
+    metrics: MetricsCollector | None = getattr(
+        request.app.state,
+        "metrics",
+        None,
+    )
+
     return ChatService(
         provider_factory=provider_factory,
         prompt_builder=PromptBuilder(),
@@ -35,6 +42,7 @@ def get_chat_service(
         ),
         cost_calculator=cost_calculator,
         tracer=tracer,
+        metrics=metrics,
     )
 
 

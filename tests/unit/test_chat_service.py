@@ -1,9 +1,17 @@
 import pytest
 
 from multi_provider_ai_backend.core.config import Settings
+from multi_provider_ai_backend.core.exceptions import CircuitBreakerOpenException
+from multi_provider_ai_backend.observability.metrics import (
+    LLMErrorType,
+    MetricsCollector,
+)
 from multi_provider_ai_backend.prompts.builder import PromptBuilder
 from multi_provider_ai_backend.providers.factory import ProviderFactory
-from multi_provider_ai_backend.providers.models import ChatCompletionRequest, ChatCompletionResponse
+from multi_provider_ai_backend.providers.models import (
+    ChatCompletionRequest,
+    ChatCompletionResponse,
+)
 from multi_provider_ai_backend.providers.registry import ProviderRegistry
 from multi_provider_ai_backend.schemas.chat import ChatCompletionInput
 from multi_provider_ai_backend.services.chat import ChatService
@@ -33,9 +41,25 @@ class FakeProvider:
         )
 
 
+class FakeOpenCircuitBreaker:
+    async def execute(self, operation):
+        raise CircuitBreakerOpenException(
+            provider="gemini",
+            retry_after_seconds=5.0,
+        )
+
+
+class FakeCircuitBreakerRegistry:
+    def get(self, provider_name: str) -> FakeOpenCircuitBreaker:
+        return FakeOpenCircuitBreaker()
+
+
 @pytest.mark.asyncio
 async def test_chat_service_uses_default_provider() -> None:
-    settings = Settings(default_provider="gemini", _env_file=None)
+    settings = Settings(
+        default_provider="gemini",
+        _env_file=None,
+    )
 
     registry = ProviderRegistry()
     registry.register(
@@ -46,14 +70,19 @@ async def test_chat_service_uses_default_provider() -> None:
         ),
     )
 
-    factory = ProviderFactory(settings=settings, registry=registry)
+    factory = ProviderFactory(
+        settings=settings,
+        registry=registry,
+    )
 
     service = ChatService(
         provider_factory=factory,
         prompt_builder=PromptBuilder(),
     )
 
-    request = ChatCompletionInput(messages=({"role": "user", "content": "Hello"},))
+    request = ChatCompletionInput(
+        messages=({"role": "user", "content": "Hello"},),
+    )
 
     result = await service.complete(request)
 
@@ -161,3 +190,47 @@ async def test_chat_service_forwards_request_parameters() -> None:
     assert captured_request.messages[0].role == "system"
     assert captured_request.temperature == 0.4
     assert captured_request.max_tokens == 120
+
+
+@pytest.mark.asyncio
+async def test_chat_service_records_circuit_breaker_error() -> None:
+    settings = Settings(
+        default_provider="gemini",
+        _env_file=None,
+    )
+
+    registry = ProviderRegistry()
+    registry.register(
+        "gemini",
+        lambda: FakeProvider(
+            provider_name="gemini",
+            model="fake-gemini-model",
+        ),
+    )
+
+    metrics = MetricsCollector()
+
+    service = ChatService(
+        provider_factory=ProviderFactory(
+            settings=settings,
+            registry=registry,
+        ),
+        prompt_builder=PromptBuilder(),
+        circuit_breaker_registry=FakeCircuitBreakerRegistry(),
+        metrics=metrics,
+    )
+
+    request = ChatCompletionInput(
+        messages=({"role": "user", "content": "Hello"},),
+    )
+
+    with pytest.raises(CircuitBreakerOpenException):
+        await service.complete(request)
+
+    error_value = metrics.llm_errors_total.labels(
+        provider="gemini",
+        model="fake-gemini-model",
+        error_type=LLMErrorType.CIRCUIT_BREAKER_OPEN.value,
+    )._value.get()
+
+    assert error_value == 1

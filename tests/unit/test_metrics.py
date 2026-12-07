@@ -3,7 +3,15 @@ from decimal import Decimal
 import pytest
 from prometheus_client import CollectorRegistry, generate_latest
 
-from multi_provider_ai_backend.observability.metrics import MetricsCollector
+from multi_provider_ai_backend.core.exceptions import (
+    CircuitBreakerOpenException,
+    ProviderAPIException,
+    StructuredOutputParsingException,
+)
+from multi_provider_ai_backend.observability.metrics import (
+    LLMErrorType,
+    MetricsCollector,
+)
 
 
 def test_metrics_collector_creates_independent_registry() -> None:
@@ -277,3 +285,149 @@ def test_llm_estimated_cost_metric_rejects_invalid_values(
             model="gemini-2.5-flash",
             estimated_cost=estimated_cost,
         )
+
+
+def test_llm_error_metric_is_recorded() -> None:
+    collector = MetricsCollector()
+
+    collector.observe_llm_error(
+        provider="gemini",
+        model="gemini-2.5-flash",
+        error=ProviderAPIException(
+            provider="gemini",
+            provider_status_code=500,
+        ),
+    )
+
+    output = generate_latest(collector.registry).decode()
+
+    assert (
+        "llm_errors_total"
+        '{error_type="provider_api_error",model="gemini-2.5-flash",provider="gemini"} 1.0'
+    ) in output
+
+
+def test_llm_error_metric_accumulates_multiple_errors() -> None:
+    collector = MetricsCollector()
+
+    for _ in range(3):
+        collector.observe_llm_error(
+            provider="gemini",
+            model="gemini-2.5-flash",
+            error=ProviderAPIException(
+                provider="gemini",
+                provider_status_code=500,
+            ),
+        )
+
+    output = generate_latest(collector.registry).decode()
+
+    assert (
+        "llm_errors_total"
+        '{error_type="provider_api_error",model="gemini-2.5-flash",provider="gemini"} 3.0'
+    ) in output
+
+
+def test_llm_error_metric_separates_error_types() -> None:
+    collector = MetricsCollector()
+
+    collector.observe_llm_error(
+        provider="gemini",
+        model="gemini-2.5-flash",
+        error=ProviderAPIException(
+            provider="gemini",
+            provider_status_code=500,
+        ),
+    )
+
+    collector.observe_llm_error(
+        provider="gemini",
+        model="gemini-2.5-flash",
+        error=StructuredOutputParsingException(),
+    )
+
+    output = generate_latest(collector.registry).decode()
+
+    assert (
+        "llm_errors_total"
+        '{error_type="provider_api_error",model="gemini-2.5-flash",provider="gemini"} 1.0'
+    ) in output
+    assert (
+        "llm_errors_total"
+        '{error_type="structured_output_parsing_error",model="gemini-2.5-flash",provider="gemini"}'
+        " 1.0"
+    ) in output
+
+
+def test_llm_error_metric_separates_providers_and_models() -> None:
+    collector = MetricsCollector()
+
+    collector.observe_llm_error(
+        provider="gemini",
+        model="gemini-2.5-flash",
+        error=ProviderAPIException(
+            provider="gemini",
+            provider_status_code=500,
+        ),
+    )
+
+    collector.observe_llm_error(
+        provider="coarena",
+        model="gpt-6-luna",
+        error=RuntimeError("Unexpected provider failure"),
+    )
+
+    output = generate_latest(collector.registry).decode()
+
+    assert (
+        "llm_errors_total"
+        '{error_type="provider_api_error",model="gemini-2.5-flash",provider="gemini"} 1.0'
+    ) in output
+    assert (
+        'llm_errors_total{error_type="unexpected_error",model="gpt-6-luna",provider="coarena"} 1.0'
+        in output
+    )
+
+
+@pytest.mark.parametrize(
+    ("error", "expected_type"),
+    [
+        (
+            CircuitBreakerOpenException(
+                provider="gemini",
+                retry_after_seconds=5.0,
+            ),
+            LLMErrorType.CIRCUIT_BREAKER_OPEN,
+        ),
+        (
+            ProviderAPIException(
+                provider="gemini",
+                provider_status_code=429,
+            ),
+            LLMErrorType.PROVIDER_API_ERROR,
+        ),
+        (
+            StructuredOutputParsingException(),
+            LLMErrorType.STRUCTURED_OUTPUT_PARSING_ERROR,
+        ),
+        (
+            RuntimeError("Unexpected error"),
+            LLMErrorType.UNEXPECTED_ERROR,
+        ),
+    ],
+)
+def test_llm_error_types_are_classified(
+    error: Exception,
+    expected_type: LLMErrorType,
+) -> None:
+    collector = MetricsCollector()
+
+    collector.observe_llm_error(
+        provider="gemini",
+        model="gemini-2.5-flash",
+        error=error,
+    )
+
+    output = generate_latest(collector.registry).decode()
+
+    assert f'error_type="{expected_type.value}"' in output
