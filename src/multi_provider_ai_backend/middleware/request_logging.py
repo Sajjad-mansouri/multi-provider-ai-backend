@@ -20,18 +20,20 @@ class RequestLoggingMiddleware:
             return
 
         method = scope["method"]
-        path = scope["path"]
 
         async def send_with_logging(message: Message) -> None:
             if message["type"] == "http.response.start":
                 request_id = scope.get("state", {}).get("request_id")
+
+                route = scope.get("route")
+                route_path = getattr(route, "path", "<unmatched>")
 
                 logger.info(
                     "HTTP request completed",
                     extra={
                         "request_id": request_id,
                         "method": method,
-                        "path": path,
+                        "path": route_path,
                         "status_code": message["status"],
                     },
                 )

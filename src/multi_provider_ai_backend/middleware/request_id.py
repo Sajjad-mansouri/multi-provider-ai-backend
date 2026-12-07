@@ -36,13 +36,14 @@ class RequestIDMiddleware:
 
         async def send_with_request_id(message: Message) -> None:
             if message["type"] == "http.response.start":
-                headers = list(message.get("headers", []))
-                headers.append(
-                    (
-                        self.header_name.lower().encode("latin-1"),
-                        request_id.encode("latin-1"),
-                    )
-                )
+                header_name = self.header_name.lower().encode("latin-1")
+                headers = [
+                    (name, value)
+                    for name, value in message.get("headers", [])
+                    if name.lower() != header_name
+                ]
+
+                headers.append((header_name, request_id.encode("latin-1")))
                 message["headers"] = headers
 
             await send(message)

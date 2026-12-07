@@ -65,10 +65,13 @@ class UsageService:
                 estimated_cost=estimated_cost,
                 status=status,
             )
-        except Exception:
-            logger.exception(
-                "Failed to persist usage record for request %s.",
-                request_id,
+        except Exception as exc:
+            logger.error(
+                "Failed to persist usage record.",
+                extra={
+                    "request_id": request_id,
+                    "error_type": type(exc).__name__,
+                },
             )
             return False
 

@@ -24,19 +24,38 @@ def create_error_response(
 
 
 async def application_exception_handler(
-    request: Request, exc: ApplicationException
+    request: Request,
+    exc: ApplicationException,
 ) -> JSONResponse:
     return create_error_response(
         status_code=exc.status_code,
         code=exc.code,
         message=exc.message,
         request_id=getattr(request.state, "request_id", None),
-        details=exc.details,
     )
 
 
-async def http_exception_handler(request: Request, exc: StarletteHTTPException) -> JSONResponse:
-    message = exc.detail if isinstance(exc.detail, str) else "HTTP request failed."
+async def http_exception_handler(
+    request: Request,
+    exc: StarletteHTTPException,
+) -> JSONResponse:
+    public_messages = {
+        400: "Bad request.",
+        401: "Authentication required.",
+        403: "Permission denied.",
+        404: "Resource not found.",
+        405: "Method not allowed.",
+        409: "Request conflict.",
+        413: "Request body is too large.",
+        415: "Unsupported media type.",
+        422: "Request validation failed.",
+        429: "Too many requests.",
+    }
+
+    message = public_messages.get(
+        exc.status_code,
+        "HTTP request failed.",
+    )
 
     return create_error_response(
         status_code=exc.status_code,
@@ -47,11 +66,15 @@ async def http_exception_handler(request: Request, exc: StarletteHTTPException) 
 
 
 async def validation_exception_handler(
-    request: Request, exc: RequestValidationError
+    request: Request,
+    exc: RequestValidationError,
 ) -> JSONResponse:
-
     validation_errors = [
-        {"location": list(error["loc"]), "message": error["msg"], "type": error["type"]}
+        {
+            "location": list(error["loc"]),
+            "message": error["msg"],
+            "type": error["type"],
+        }
         for error in exc.errors()
     ]
 

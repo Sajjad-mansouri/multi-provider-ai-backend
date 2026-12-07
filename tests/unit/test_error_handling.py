@@ -1,5 +1,6 @@
 from uuid import UUID
 
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 from multi_provider_ai_backend.core.config import Settings
@@ -87,3 +88,80 @@ def test_request_id_and_process_time_headers() -> None:
     UUID(request_id)
 
     assert float(process_time) >= 0
+
+
+def test_validation_exception_does_not_expose_input_values() -> None:
+    app = create_app(Settings())
+
+    sensitive_value = "super-secret-input-value"
+
+    @app.get("/test/validation-sensitive")
+    async def validation_endpoint(token: int) -> dict[str, int]:
+        return {"token": token}
+
+    with TestClient(app) as client:
+        response = client.get(
+            "/test/validation-sensitive",
+            params={"token": sensitive_value},
+        )
+
+    assert response.status_code == 422
+    assert sensitive_value not in response.text
+
+    error_details = response.json()["error"]["details"][0]
+
+    assert "input" not in error_details
+    assert "ctx" not in error_details
+    assert set(error_details) == {"location", "message", "type"}
+
+
+def test_application_exception_does_not_expose_internal_details() -> None:
+    app = create_app(Settings())
+
+    sensitive_value = "internal-secret-value"
+
+    @app.get("/test/sensitive-error")
+    async def sensitive_error_endpoint() -> None:
+        raise ResourceNotFoundException(
+            message="Resource not found.",
+            details={
+                "internal_token": sensitive_value,
+                "internal_id": 123,
+            },
+        )
+
+    with TestClient(app) as client:
+        response = client.get("/test/sensitive-error")
+
+    assert response.status_code == 404
+    assert sensitive_value not in response.text
+
+    error = response.json()["error"]
+
+    assert error["code"] == "RESOURCE_NOT_FOUND"
+    assert error["message"] == "Resource not found."
+    assert error["details"] is None
+
+
+def test_http_exception_does_not_expose_internal_details() -> None:
+    app = create_app(Settings())
+
+    sensitive_value = "internal-database-secret"
+
+    @app.get("/test/http-sensitive")
+    async def sensitive_http_endpoint() -> None:
+        raise HTTPException(
+            status_code=500,
+            detail=sensitive_value,
+        )
+
+    with TestClient(app) as client:
+        response = client.get("/test/http-sensitive")
+
+    assert response.status_code == 500
+    assert sensitive_value not in response.text
+
+    error = response.json()["error"]
+
+    assert error["code"] == "HTTP_ERROR"
+    assert error["message"] == "HTTP request failed."
