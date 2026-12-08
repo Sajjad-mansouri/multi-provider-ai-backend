@@ -1046,6 +1046,60 @@ Run pre-commit hooks:
 ```bash
 uv run pre-commit run --all-files
 ```
+## Continuous Integration (CI)
+
+The project uses GitHub Actions for automated continuous integration.
+
+Workflow file:
+
+```text
+.github/workflows/ci.yaml
+```
+
+### Workflow Triggers
+
+The CI workflow runs on:
+
+- Pushes to the `master` and `main` branches.
+- Pull requests targeting the `master` and `main` branches.
+- Manual execution through GitHub Actions (`workflow_dispatch`).
+
+### CI Jobs
+
+The workflow contains five independent jobs:
+
+| Job | Description |
+|---|---|
+| Code Quality | Installs project dependencies and runs Ruff lint and formatting checks. |
+| Unit and API Tests | Runs unit tests and API tests using pytest. |
+| PostgreSQL Integration Tests | Starts a temporary PostgreSQL 17 service and runs database integration tests. |
+| Alembic Migration Tests | Creates a separate PostgreSQL database, applies migrations, and checks migration consistency. |
+| Docker Image Build | Builds the production Docker image to validate the Dockerfile and image configuration. |
+
+### PostgreSQL Testing
+
+GitHub Actions uses temporary PostgreSQL 17 services for integration and migration tests.
+
+The two test jobs use separate databases to prevent schema creation and cleanup in integration tests from interfering with Alembic migration validation.
+
+No external LLM provider API keys are required for the current CI pipeline.
+
+### Docker Build
+
+The Docker job builds the production image locally within the GitHub Actions runner.
+
+The current workflow validates the image build but does not publish it to a container registry or deploy the application.
+
+### Permissions and Security
+
+The workflow uses read-only repository contents permission:
+
+```yaml
+permissions:
+  contents: read
+```
+
+No production secrets or provider API keys are stored in the CI workflow.
 
 ## Project Status
 
@@ -1067,13 +1121,14 @@ uv run pre-commit run --all-files
 
 No later stage has been scheduled yet.
 
+
 ## Current Limitations
 
 - No production trace exporter is configured by default.
 - Prometheus scraping and dashboard deployment are not included.
 - Authentication and authorization are not yet implemented.
-- CI/CD pipeline and automated deployment are not yet implemented.
-- Database backup, restore, and operational maintenance procedures are not included yet.
+- Continuous deployment and automated production deployment are not yet implemented.
+- Automated database backup scheduling and point-in-time recovery (PITR) are not configured.
 
 ## License
 
