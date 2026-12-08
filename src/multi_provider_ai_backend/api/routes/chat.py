@@ -166,11 +166,6 @@ async def create_chat_completion(
     response_class=StreamingResponse,
     tags=["Chat"],
 )
-@router.post(
-    "/chat/completions/stream",
-    response_class=StreamingResponse,
-    tags=["Chat"],
-)
 async def create_streaming_chat_completion(
     request: ChatCompletionInput,
     streaming_service: StreamingServiceDep,
