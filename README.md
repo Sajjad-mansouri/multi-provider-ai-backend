@@ -606,20 +606,21 @@ Example unsuccessful response:
 ```
 
 
+
 ### Integration Test Database
 
-A dedicated PostgreSQL database for integration tests is provided through Docker Compose.
+A dedicated PostgreSQL database for integration tests is provided through `compose.test.yaml`.
 
 Start the test database:
 
 ```bash
-sudo docker compose up -d test-db
+sudo docker compose -f compose.test.yaml up -d test-db
 ```
 
 Check database readiness:
 
 ```bash
-sudo docker compose exec test-db \
+sudo docker compose -f compose.test.yaml exec test-db \
   pg_isready -U test_user -d multi_provider_ai_backend_test
 ```
 
@@ -645,14 +646,16 @@ Integration tests create and drop their test schema. They use isolated transacti
 
 **Important:** Do not point `TEST_DATABASE_URL` at a development or production database.
 
+
+
 ### Separate Migration Test Database
 
-A separate database can be used to verify Alembic migrations without interfering with the integration test database.
+A separate database is used to verify Alembic migrations without interfering with the integration test database.
 
 Create the database:
 
 ```bash
-sudo docker compose exec test-db \
+sudo docker compose -f compose.test.yaml exec test-db \
   psql -U test_user -d postgres \
   -c "CREATE DATABASE multi_provider_ai_backend_migrations_test;"
 ```
@@ -679,6 +682,127 @@ APP_DATABASE_URL="$MIGRATION_DATABASE_URL" uv run alembic upgrade head
 ```
 
 This database is intended for migration verification, not application integration tests.
+
+
+## Docker Deployment
+
+The project provides separate Docker Compose configurations for production deployment and integration testing.
+
+| File | Purpose |
+|---|---|
+| `Dockerfile` | Multi-stage production image |
+| `compose.yaml` | Production services (`db`, `migrate`, and `api`) |
+| `compose.test.yaml` | PostgreSQL database for integration tests |
+| `.dockerignore` | Excludes unnecessary files and secrets from the Docker build context |
+| `.env.production.example` | Example production environment configuration |
+
+### Production Environment Configuration
+
+Create the production environment file:
+
+```bash
+cp .env.production.example .env.production
+```
+
+Before starting the application, configure:
+
+- A strong PostgreSQL password.
+- The same password in `POSTGRES_PASSWORD` and `APP_DATABASE_URL`.
+- A valid API key for the selected default LLM provider.
+- The actual application hostnames in `APP_TRUSTED_HOSTS`.
+- The actual frontend origins in `APP_CORS_ORIGINS`.
+
+The example values are intended for local setup and must be adjusted for the deployment environment.
+
+Never commit `.env.production` or include real API keys and passwords in source control.
+
+### Build and Start Production Services
+
+Build the application image and start PostgreSQL, database migrations, and the API:
+
+```bash
+sudo docker compose --env-file .env.production \
+  up -d --build db migrate api
+```
+
+The deployment sequence:
+
+1. Starts PostgreSQL.
+2. Waits for the database health check.
+3. Runs Alembic migrations.
+4. Starts the API after successful migration completion.
+
+The API is exposed on the port configured by `API_PORT` (default: `8000`):
+
+```text
+http://localhost:8000
+```
+
+### Verify Deployment
+
+Check service status:
+
+```bash
+sudo docker compose --env-file .env.production ps
+```
+
+Check application liveness:
+
+```bash
+curl -i http://localhost:8000/health/live
+```
+
+Check application readiness and database connectivity:
+
+```bash
+curl -i http://localhost:8000/health/ready
+```
+
+Check application information:
+
+```bash
+curl -i http://localhost:8000/health
+```
+
+The API container also has a Docker health check that monitors the liveness endpoint.
+
+### View Application Logs
+
+Follow API logs:
+
+```bash
+sudo docker compose --env-file .env.production logs -f api
+```
+
+View migration logs:
+
+```bash
+sudo docker compose --env-file .env.production logs migrate
+```
+
+### Stop Production Services
+
+Stop and remove production containers:
+
+```bash
+sudo docker compose --env-file .env.production down
+```
+
+Named database volumes are preserved when using `down` without `-v`.
+
+**Warning:** Removing volumes with `down -v` permanently deletes the associated database data.
+
+### Integration Test Database
+
+The test database runs independently from the production services:
+
+```bash
+sudo docker compose -f compose.test.yaml up -d test-db
+```
+
+Configure `TEST_DATABASE_URL` and `MIGRATION_DATABASE_URL` as described in the Database Setup section before running the test suite.
+
+The test and production environments use separate Compose configurations and separate PostgreSQL volumes.
 
 ## Project Structure
 
@@ -737,11 +861,15 @@ multi-provider-ai-backend/
 │   └── api/
 ├── .github/
 │   └── workflows/
+├── .dockerignore
 ├── .env.example
+├── .env.production.example
 ├── .gitignore
 ├── .pre-commit-config.yaml
 ├── alembic.ini
 ├── compose.yaml
+├── compose.test.yaml
+├── Dockerfile
 ├── pyproject.toml
 ├── uv.lock
 └── README.md
@@ -807,17 +935,18 @@ uv run pre-commit run --all-files
 - Stage 9 — Token Usage & Cost Tracking: Completed
 - Stage 10 — Observability & Monitoring: Completed
 - Stage 11 — Database & Repository Layer: Completed
+- Stage 12 — Production Readiness: In Progress
 
 ### Upcoming Stages
 
-- Stage 12 — Production Readiness
+No later stage has been scheduled yet.
 
 ## Current Limitations
 
 - No production trace exporter is configured by default.
 - Prometheus scraping and dashboard deployment are not included.
 - Authentication and authorization are not yet implemented.
-- Production deployment configuration and CI/CD hardening are planned for a future stage.
+- CI/CD pipeline and automated deployment are not yet implemented.
 - Database backup, restore, and operational maintenance procedures are not included yet.
 
 ## License

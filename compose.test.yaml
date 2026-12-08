@@ -1,0 +1,23 @@
+
+services:
+  test-db:
+    image: postgres:17
+    container_name: multi-provider-ai-backend-test-db
+    environment:
+      POSTGRES_DB: multi_provider_ai_backend_test
+      POSTGRES_USER: test_user
+      POSTGRES_PASSWORD: test_password
+    ports:
+      - "55432:5432"
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -U test_user -d multi_provider_ai_backend_test
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    volumes:
+      - test_postgres_data:/var/lib/postgresql/data
+
+volumes:
+  test_postgres_data:

@@ -1,0 +1,54 @@
+
+# Git
+.git
+.gitignore
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+!.env.production.example
+
+# Python
+__pycache__
+*.py[cod]
+*.pyo
+*.pyd
+*.so
+
+# Virtual environments
+.venv
+venv
+env
+
+# Testing
+.pytest_cache
+.coverage
+.coverage.*
+htmlcov
+tests
+
+# Code quality
+.ruff_cache
+.mypy_cache
+.pre-commit-config.yaml
+
+# Build artifacts
+build
+dist
+*.egg-info
+
+# IDE
+.idea
+.vscode
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+
+# Temporary files
+tmp
+temp
