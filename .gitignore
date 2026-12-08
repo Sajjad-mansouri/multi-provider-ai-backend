@@ -48,3 +48,11 @@ Thumbs.db
 # Temporary files
 tmp/
 temp/
+
+
+# Database backups
+backups/
+*.sql
+*.sql.gz
+*.dump
+*.backup

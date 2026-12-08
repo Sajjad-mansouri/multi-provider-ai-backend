@@ -455,6 +455,104 @@ The architecture focuses on separation of concerns, dependency injection, provid
 - Upgrade and downgrade support
 - Schema consistency verification using `alembic check`
 
+
+### Database Backup and Restore
+
+Production database backups are created using PostgreSQL's custom archive format (`pg_dump -Fc`).
+
+#### Create a Backup
+
+Create the local backup directory:
+
+```bash
+mkdir -p backups
+```
+
+Create a timestamped backup:
+
+```bash
+backup_file="backups/multi_provider_ai_backend_$(date +%Y%m%d_%H%M%S).dump"
+
+sudo docker compose --env-file .env.production \
+  exec -T db sh -c \
+  'pg_dump \
+    -U "$POSTGRES_USER" \
+    -d "$POSTGRES_DB" \
+    -Fc' > "$backup_file"
+
+backup_exit_code=$?
+
+if [ "$backup_exit_code" -eq 0 ]; then
+    echo "Backup created successfully: $backup_file"
+    ls -lh "$backup_file"
+else
+    echo "Backup failed!"
+    rm -f "$backup_file"
+    exit "$backup_exit_code"
+fi
+```
+
+#### Validate a Backup
+
+Inspect the archive contents without restoring it:
+
+```bash
+sudo docker compose --env-file .env.production \
+  exec -T db sh -c 'pg_restore --list' \
+  < backups/your_backup_file.dump
+```
+
+This checks whether PostgreSQL can read the archive and list its contents. It does not replace a full restore test.
+
+#### Restore to a Separate Test Database
+
+Never test a backup by restoring it over the production database.
+
+Create a separate database in the test PostgreSQL container:
+
+```bash
+sudo docker compose -f compose.test.yaml \
+  exec -T test-db sh -c \
+  'createdb -U "$POSTGRES_USER" multi_provider_ai_backend_restore_test'
+```
+
+Restore the backup:
+
+```bash
+sudo docker compose -f compose.test.yaml \
+  exec -T test-db sh -c \
+  'pg_restore \
+    --no-owner \
+    --no-acl \
+    -U "$POSTGRES_USER" \
+    -d multi_provider_ai_backend_restore_test' \
+  < backups/your_backup_file.dump
+```
+
+Verify the restored schema and migration revision:
+
+```bash
+sudo docker compose -f compose.test.yaml \
+  exec -T test-db sh -c \
+  'psql -U "$POSTGRES_USER" \
+    -d multi_provider_ai_backend_restore_test \
+    -c "SELECT version_num FROM alembic_version;" \
+    -c "SELECT COUNT(*) AS usage_records_count FROM usage_records;"'
+```
+
+#### Recovery Strategy
+
+- Take a verified backup before applying production migrations.
+- Prefer backward-compatible schema changes using the expand-and-contract approach.
+- Review migration downgrade operations before using them; downgrades may cause data loss.
+- Test backup restoration against a separate database before planning production recovery.
+- Production restoration must be performed as a controlled recovery operation, with application writes stopped and the target database explicitly verified.
+- Keep backups encrypted, access-controlled, and stored outside the application host when possible.
+- Define backup retention and periodically test restoration.
+
+**Note:** The current backup workflow uses `pg_dump` and `pg_restore`. Point-in-Time Recovery (PITR) is not configured; it requires PostgreSQL WAL archiving and additional recovery infrastructure.
+
+
 #### Verification
 
 - PostgreSQL integration tests
@@ -731,6 +829,34 @@ The deployment sequence:
 2. Waits for the database health check.
 3. Runs Alembic migrations.
 4. Starts the API after successful migration completion.
+
+
+**Migration Failure Handling**
+
+The migration service uses `restart: "no"` and the API depends on its successful completion (`service_completed_successfully`).
+
+If a migration fails:
+
+- The migration container exits with a non-zero status.
+- Docker Compose does not start the API as part of that deployment.
+- The migration error must be investigated before retrying deployment.
+- Do not manually mark a failed migration as completed or modify the Alembic version table to bypass the failure.
+
+Inspect migration logs:
+
+```bash
+sudo docker compose --env-file .env.production logs migrate
+```
+
+After identifying and fixing the cause, retry the deployment:
+
+```bash
+sudo docker compose --env-file .env.production \
+  up -d --build db migrate api
+```
+
+Verify that the migration service completed successfully and that the API is healthy before considering the deployment complete.
+
 
 The API is exposed on the port configured by `API_PORT` (default: `8000`):
 

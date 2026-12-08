@@ -2,12 +2,16 @@ import asyncio
 from logging.config import fileConfig
 
 from alembic import context
-from sqlalchemy import pool
+from sqlalchemy import pool, text
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
+import multi_provider_ai_backend.models  # noqa: F401
 from multi_provider_ai_backend.core.config import get_settings
 from multi_provider_ai_backend.db.base import Base
+
+MIGRATION_LOCK_NAMESPACE = 74123
+MIGRATION_LOCK_ID = 1
 
 config = context.config
 
@@ -59,7 +63,36 @@ async def run_async_migrations() -> None:
 
     try:
         async with connectable.connect() as connection:
-            await connection.run_sync(do_run_migrations)
+            lock_acquired = await connection.scalar(
+                text("SELECT pg_try_advisory_lock(:namespace, :lock_id)"),
+                {
+                    "namespace": MIGRATION_LOCK_NAMESPACE,
+                    "lock_id": MIGRATION_LOCK_ID,
+                },
+            )
+
+            await connection.commit()
+
+            if not lock_acquired:
+                raise RuntimeError("Another database migration is already running.")
+
+            try:
+                await connection.run_sync(do_run_migrations)
+            finally:
+                # Clear any failed or unfinished transaction.
+                await connection.rollback()
+
+                # Release the session-level advisory lock.
+                await connection.execute(
+                    text("SELECT pg_advisory_unlock(:namespace, :lock_id)"),
+                    {
+                        "namespace": MIGRATION_LOCK_NAMESPACE,
+                        "lock_id": MIGRATION_LOCK_ID,
+                    },
+                )
+
+                await connection.commit()
+
     finally:
         await connectable.dispose()
 
