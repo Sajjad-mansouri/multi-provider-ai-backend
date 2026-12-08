@@ -640,6 +640,151 @@ uv run alembic downgrade base
 - Never point migration commands at a production database without reviewing the migration and following the deployment procedure.
 
 
+## Environment Variables
+
+The application uses Pydantic Settings to load configuration from environment variables and an optional `.env` file.
+
+All application settings use the `APP_` prefix.
+
+Environment variable names are case-insensitive. Empty environment variables are ignored.
+
+### Application Settings
+
+| Variable | Default | Production Requirement | Description |
+|---|---|---|---|
+| `APP_APP_NAME` | `Multi-Provider AI Backend` | Optional | Application display name |
+| `APP_APP_VERSION` | `0.1.0` | Optional | Application version |
+| `APP_TRACING_SERVICE_NAME` | `multi-provider-ai-backend` | Optional | OpenTelemetry service name |
+| `APP_ENVIRONMENT` | `development` | Set to `production` | Application environment: `development`, `testing`, or `production` |
+| `APP_DEBUG` | `false` | Must be `false` | Enables or disables debug mode |
+| `APP_LOG_LEVEL` | `INFO` | Must not be `DEBUG` | Logging level: `DEBUG`, `INFO`, `WARNING`, `ERROR`, or `CRITICAL` |
+
+### LLM Provider Settings
+
+| Variable | Default | Production Requirement | Description |
+|---|---|---|---|
+| `APP_DEFAULT_PROVIDER` | `gemini` | Required | Default provider: `gemini` or `coarena` |
+| `APP_PROVIDER_FALLBACK_ENABLED` | `true` | Optional | Enables or disables provider fallback |
+| `APP_GEMINI_API_KEY` | None | Required if Gemini is the default provider | Gemini API key |
+| `APP_GEMINI_MODEL` | `gemini-2.5-flash` | Optional | Gemini model identifier |
+| `APP_COARENA_API_KEY` | None | Required if Coarena is the default provider | Coarena API key |
+| `APP_COARENA_MODEL` | `gpt-4.1-mini` | Optional | Coarena model identifier |
+
+The API key for the configured default provider is mandatory in production. The other provider's API key is optional.
+
+API keys are loaded as `SecretStr` values and must never be committed to source control.
+
+### Provider Timeout Settings
+
+All timeout values are expressed in seconds.
+
+| Variable | Default | Description |
+|---|---:|---|
+| `APP_PROVIDER_CONNECT_TIMEOUT` | `5.0` | Maximum time to establish a provider connection |
+| `APP_PROVIDER_READ_TIMEOUT` | `30.0` | Maximum time to wait for provider response data |
+| `APP_PROVIDER_WRITE_TIMEOUT` | `10.0` | Maximum time to send request data |
+| `APP_PROVIDER_POOL_TIMEOUT` | `5.0` | Maximum time to acquire a connection from the HTTP connection pool |
+
+All timeout values must be greater than zero.
+
+### Circuit Breaker Settings
+
+| Variable | Default | Description |
+|---|---:|---|
+| `APP_CIRCUIT_BREAKER_FAILURE_THRESHOLD` | `5` | Number of failures required to open the circuit |
+| `APP_CIRCUIT_BREAKER_RECOVERY_TIMEOUT` | `30.0` | Recovery interval in seconds before retrying a failed provider |
+
+Both values must be greater than zero.
+
+### Model Pricing Settings
+
+Pricing values represent the cost per one million tokens.
+
+All pricing variables are optional. If a price is not configured, the corresponding cost cannot be estimated reliably.
+
+| Variable | Default | Description |
+|---|---|---|
+| `APP_GEMINI_INPUT_PRICE_PER_MILLION` | None | Gemini input token price |
+| `APP_GEMINI_OUTPUT_PRICE_PER_MILLION` | None | Gemini output token price |
+| `APP_GEMINI_CACHED_INPUT_PRICE_PER_MILLION` | None | Gemini cached input token price |
+| `APP_COARENA_INPUT_PRICE_PER_MILLION` | None | Coarena input token price |
+| `APP_COARENA_OUTPUT_PRICE_PER_MILLION` | None | Coarena output token price |
+| `APP_COARENA_CACHED_INPUT_PRICE_PER_MILLION` | None | Coarena cached input token price |
+
+Pricing values must be non-negative decimal numbers.
+
+Configure these values according to the actual pricing of the selected provider and model. Do not assume that pricing remains unchanged.
+
+### Database Settings
+
+| Variable | Default | Production Requirement | Description |
+|---|---|---|---|
+| `APP_DATABASE_URL` | Local PostgreSQL URL | Required | PostgreSQL connection URL using `postgresql+asyncpg` |
+| `APP_DATABASE_ECHO` | `false` | Must be `false` | Enables SQLAlchemy SQL statement logging |
+| `APP_DATABASE_HEALTH_CHECK_TIMEOUT` | `3.0` | Optional | Maximum readiness check duration in seconds |
+
+For Docker Compose production deployment, the database hostname must be `db`, because the API and database communicate through the internal Compose network.
+
+Example:
+
+```dotenv
+APP_DATABASE_URL=postgresql+asyncpg://app_user:password@db:5432/multi_provider_ai_backend
+```
+
+### Security Settings
+
+| Variable | Default | Production Requirement | Description |
+|---|---|---|---|
+| `APP_TRUSTED_HOSTS` | `["localhost","127.0.0.1","testserver"]` | Must contain explicit hostnames | Allowed HTTP Host values |
+| `APP_CORS_ORIGINS` | `[]` | Must contain explicit origins | Allowed frontend origins for cross-origin requests |
+
+Both settings accept JSON arrays.
+
+Example:
+
+```dotenv
+APP_TRUSTED_HOSTS=["api.example.com","localhost"]
+APP_CORS_ORIGINS=["https://app.example.com"]
+```
+
+Wildcard values (`*`) are rejected in production.
+
+### Docker Compose Variables
+
+The following variables are used by Docker Compose and PostgreSQL rather than by the application's Pydantic Settings.
+
+| Variable | Example | Description |
+|---|---|---|
+| `POSTGRES_DB` | `multi_provider_ai_backend` | PostgreSQL database name |
+| `POSTGRES_USER` | `app_user` | PostgreSQL username |
+| `POSTGRES_PASSWORD` | Strong generated password | PostgreSQL password |
+| `API_PORT` | `8000` | Host port mapped to the API container |
+
+`POSTGRES_DB`, `POSTGRES_USER`, and `POSTGRES_PASSWORD` are required by the production Compose configuration.
+
+The credentials in `POSTGRES_PASSWORD` and `APP_DATABASE_URL` must match.
+
+### Configuration Files
+
+Development configuration:
+
+```bash
+cp .env.example .env
+```
+
+Production configuration:
+
+```bash
+cp .env.production.example .env.production
+```
+
+Edit the copied file and replace all example credentials and placeholder values before starting the application.
+
+Never commit `.env`, `.env.production`, or any file containing real credentials.
+
+For production deployments, provide secrets through a secure deployment environment or secret-management system whenever possible.
+
+
 ## Health Checks
 
 The application exposes three health endpoints:
@@ -703,6 +848,37 @@ Example unsuccessful response:
 }
 ```
 
+
+### Structured Logging
+
+The application uses structured JSON logging to make production logs easier to search, filter, and analyze.
+
+Each log entry includes standard fields such as:
+
+- `timestamp`: UTC timestamp of the log entry.
+- `level`: Log severity (`DEBUG`, `INFO`, `WARNING`, `ERROR`, or `CRITICAL`).
+- `logger`: Logger name.
+- `message`: Log message.
+- `request_id`: Request identifier when a request context is available.
+- `trace_id` and `span_id`: Distributed tracing context when available.
+
+Application request logs include the HTTP method, route template, response status code, and request ID.
+
+Sensitive information such as API keys, authorization headers, request bodies, and provider credentials must not be included in application logs.
+
+Configure the logging level through:
+
+```dotenv
+APP_LOG_LEVEL=INFO
+```
+
+In Docker deployments, follow the application logs with:
+
+```bash
+sudo docker compose --env-file .env.production logs -f api
+```
+
+The application writes logs to standard output, allowing Docker and external log collection systems to capture them.
 
 
 ### Integration Test Database
@@ -918,6 +1094,143 @@ Named database volumes are preserved when using `down` without `-v`.
 
 **Warning:** Removing volumes with `down -v` permanently deletes the associated database data.
 
+### Troubleshooting
+
+This section covers common issues encountered during development and production deployment.
+
+#### API Container Does Not Start
+
+Inspect the API logs:
+
+```bash
+sudo docker compose --env-file .env.production logs api
+```
+
+Check the service status:
+
+```bash
+sudo docker compose --env-file .env.production ps -a
+```
+
+Verify that:
+
+- The production environment file exists.
+- Required environment variables are configured.
+- The default provider API key is present.
+- Trusted hosts and CORS origins are explicitly configured.
+- The configured API port is available on the host.
+
+#### Database Connection Failures
+
+Check PostgreSQL service status:
+
+```bash
+sudo docker compose --env-file .env.production ps db
+```
+
+Check database readiness:
+
+```bash
+sudo docker compose --env-file .env.production \
+  exec db pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"
+```
+
+Verify that:
+
+- PostgreSQL is healthy.
+- `APP_DATABASE_URL` uses `db` as the hostname inside Docker Compose.
+- Database name, username, and password match the PostgreSQL configuration.
+- The database and API containers share the Compose network.
+
+Do not use `localhost` as the database hostname from inside the API container.
+
+#### Database Migration Failure
+
+Inspect migration logs:
+
+```bash
+sudo docker compose --env-file .env.production logs migrate
+```
+
+Check migration service status:
+
+```bash
+sudo docker compose --env-file .env.production ps -a migrate
+```
+
+The API service depends on successful migration completion. If migrations fail, Docker Compose must not start the API as part of that deployment.
+
+Investigate the migration error, verify the database state, and review the migration before retrying.
+
+Do not manually modify the Alembic version table to bypass a failed migration.
+
+#### Readiness Check Returns HTTP 503
+
+Check the readiness endpoint:
+
+```bash
+curl -i http://localhost:8000/health/ready
+```
+
+A `503 Service Unavailable` response indicates that the application could not complete its database health check.
+
+Inspect:
+
+- PostgreSQL availability.
+- Database connection settings.
+- Database health check timeout.
+- Database container logs.
+
+The liveness endpoint may still return HTTP 200 while readiness returns HTTP 503. This is expected when the application process is alive but its database dependency is unavailable.
+
+#### API Container Is Unhealthy
+
+Inspect the API service status:
+
+```bash
+sudo docker compose --env-file .env.production ps api
+```
+
+Check the liveness endpoint from inside the container:
+
+```bash
+sudo docker compose --env-file .env.production \
+  exec api python -c \
+  "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/live', timeout=3)"
+```
+
+The Docker health check monitors liveness, not database readiness.
+
+#### Port Already in Use
+
+If the API cannot bind to the configured host port, inspect listening processes:
+
+```bash
+sudo ss -ltnp
+```
+
+Choose another available `API_PORT` in `.env.production` and recreate the API service.
+
+#### Useful Diagnostic Commands
+
+```bash
+# List all services
+sudo docker compose --env-file .env.production ps -a
+
+# Follow API logs
+sudo docker compose --env-file .env.production logs -f api
+
+# Follow database logs
+sudo docker compose --env-file .env.production logs -f db
+
+# Follow migration logs
+sudo docker compose --env-file .env.production logs migrate
+
+# Validate Compose configuration
+sudo docker compose --env-file .env.production config
+```
+
+
 ### Integration Test Database
 
 The test database runs independently from the production services:
@@ -1129,6 +1442,79 @@ No later stage has been scheduled yet.
 - Authentication and authorization are not yet implemented.
 - Continuous deployment and automated production deployment are not yet implemented.
 - Automated database backup scheduling and point-in-time recovery (PITR) are not configured.
+
+
+## Production Readiness Checklist
+
+Use this checklist before deploying the application to a production environment.
+
+### Application Configuration
+
+- [ ] Set `APP_ENVIRONMENT=production`.
+- [ ] Set `APP_DEBUG=false`.
+- [ ] Set `APP_LOG_LEVEL` to an appropriate production level.
+- [ ] Disable SQLAlchemy database echo.
+- [ ] Configure the default LLM provider and its API key.
+- [ ] Configure provider timeouts and circuit breaker settings.
+- [ ] Configure explicit trusted hosts and CORS origins.
+- [ ] Review all environment variables and remove placeholder values.
+
+### Secrets and Security
+
+- [ ] Replace all example credentials with strong, unique values.
+- [ ] Provide secrets through a secure deployment environment.
+- [ ] Verify that environment files and credentials are excluded from Git.
+- [ ] Verify that logs do not expose API keys, authorization headers, prompts, or request bodies.
+- [ ] Verify that public error responses do not expose internal exception details.
+- [ ] Restrict network access to the database.
+
+### Database and Migrations
+
+- [ ] Configure a persistent PostgreSQL volume.
+- [ ] Verify database connectivity and readiness.
+- [ ] Create and validate a database backup.
+- [ ] Review pending Alembic migrations.
+- [ ] Apply migrations before starting the API.
+- [ ] Verify the current Alembic revision.
+- [ ] Test the database restore procedure in a separate environment.
+
+### Docker Deployment
+
+- [ ] Build the production Docker image.
+- [ ] Verify that the application runs as a non-root user.
+- [ ] Verify that production dependencies are installed without development dependencies.
+- [ ] Start services using the production Compose configuration.
+- [ ] Verify that the migration service completes successfully.
+- [ ] Verify that the API container becomes healthy.
+- [ ] Confirm that database volumes persist after container recreation.
+
+### Observability and Operations
+
+- [ ] Verify `/health/live`.
+- [ ] Verify `/health/ready`.
+- [ ] Verify structured JSON logs.
+- [ ] Verify request ID propagation in application logs and responses.
+- [ ] Verify that tracing context is included when available.
+- [ ] Review application and database logs for unexpected errors.
+- [ ] Define an operational backup schedule.
+- [ ] Define a recovery procedure and acceptable recovery objectives.
+
+### Testing and CI
+
+- [ ] Run Ruff lint checks.
+- [ ] Run Ruff format checks.
+- [ ] Run the complete test suite.
+- [ ] Verify PostgreSQL integration tests.
+- [ ] Verify Alembic migration tests.
+- [ ] Verify the Docker image build.
+- [ ] Confirm that GitHub Actions CI passes.
+
+### Deployment Limitations to Review
+
+The checklist above does not mean every production operation is automated. Review the [Current Limitations](#current-limitations) section before deployment.
+
+In particular, production trace export, authentication and authorization, automated deployment, scheduled backups, and point-in-time recovery require additional implementation or infrastructure configuration.
+
 
 ## License
 
