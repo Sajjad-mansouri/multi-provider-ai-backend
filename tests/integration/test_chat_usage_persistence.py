@@ -1,6 +1,7 @@
 from collections.abc import AsyncIterator
 from decimal import Decimal
 from types import SimpleNamespace
+from uuid import UUID
 
 import pytest
 from httpx import ASGITransport, AsyncClient
@@ -93,3 +94,80 @@ async def test_chat_api_persists_usage_in_postgresql(
     assert record.cached_input_tokens is None
     assert record.estimated_cost == Decimal("0.00030000")
     assert record.status == "succeeded"
+
+
+@pytest.mark.asyncio
+async def test_chat_api_succeeds_when_usage_persistence_fails(
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    request_id = "00000000-0000-0000-0000-000000000001"
+
+    repository = UsageRepository(db_session)
+
+    existing_record = await repository.create(
+        request_id=request_id,
+        provider="existing-provider",
+        model="existing-model",
+        input_tokens=10,
+        output_tokens=5,
+        total_tokens=15,
+        cached_input_tokens=None,
+        estimated_cost=Decimal("0.0001"),
+        status="succeeded",
+    )
+
+    await db_session.commit()
+
+    monkeypatch.setattr(
+        "multi_provider_ai_backend.middleware.request_id.uuid4",
+        lambda: UUID(request_id),
+    )
+
+    app = create_app(Settings(_env_file=None))
+
+    async def override_database_session() -> AsyncIterator[AsyncSession]:
+        yield db_session
+
+    app.dependency_overrides[get_chat_service] = lambda: FakeChatServiceWithUsage()
+    app.dependency_overrides[get_database_session] = override_database_session
+
+    transport = ASGITransport(app=app)
+
+    async with AsyncClient(
+        transport=transport,
+        base_url="http://testserver",
+    ) as client:
+        response = await client.post(
+            "/chat/completions",
+            json={
+                "messages": [
+                    {
+                        "role": "user",
+                        "content": "Hello",
+                    }
+                ],
+                "provider": "coarena",
+            },
+        )
+
+    assert response.status_code == 200
+
+    response_data = response.json()
+
+    assert response_data["content"] == "Integration test response"
+    assert response_data["provider"] == "coarena"
+    assert response_data["usage"]["total_tokens"] == 150
+
+    assert response.headers["x-request-id"] == request_id
+
+    persisted_record = await repository.get_by_request_id(request_id)
+
+    assert persisted_record is not None
+    assert persisted_record.id == existing_record.id
+    assert persisted_record.provider == "existing-provider"
+    assert persisted_record.model == "existing-model"
+    assert persisted_record.input_tokens == 10
+    assert persisted_record.output_tokens == 5
+    assert persisted_record.total_tokens == 15
+    assert persisted_record.estimated_cost == Decimal("0.00010000")
